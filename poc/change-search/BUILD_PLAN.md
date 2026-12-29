@@ -48,6 +48,7 @@ Someone who asks the same thing later sees the finished list at once. These time
 | Storing the world's change numbers | about $2.50 a month | Always |
 | A new search | about $0.30 to $0.65 now, $0.60 to $0.95 from January 1, 2027 | Only when someone runs one |
 | A later start year, such as "since 2021" | up to $0.15 more now, $0.30 from January 1, 2027 | Only when someone asks for it |
+| A "looks like" search | about 2 cents, and 10 cents a month to store its table | Only when someone runs one |
 | Opening a saved search | Close to nothing | |
 | Daily limit | $5 a day, so at most about $150 a month | Only if the limit is reached every day |
 
@@ -109,6 +110,10 @@ At $0.0038 a check this adds up to $0.15 to a search, or $0.30 from January 1, 2
 - BigQuery ran on made-up numbers.
 - Gemini said "solar farm" at 46 places the map does not have. Most look right. Some are wrong, including a quarry and some greenhouses.
 
+### Does anyone else do this?
+
+A quick search found two close tools. Earth Index finds places that look like an example you pick. Queryable Earth, a demo by Element 84, added change detection. No tool turned up that takes a typed question about a change and returns checked places. Neither app was opened, so look at both before claiming to be first.
+
 ## Decisions
 
 | Decision | Choice | Why |
@@ -130,6 +135,9 @@ At $0.0038 a check this adds up to $0.15 to a search, or $0.30 from January 1, 2
 - Google Cloud project: `tierra-ai`. Use `gcloud auth application-default login` locally and the service's own identity on Cloud Run. Never create a key file.
 - Ask before any step expected to cost more than $10. Put a byte limit on every BigQuery query and a dollar limit in every script that calls Gemini.
 - Fix the pass marks before running a test, and do not tune after seeing results. If a mark has to change, record it.
+- Read "Data sources" in `PLAN.md` before touching the AlphaEarth files. They run south to north, names do not match across years, and full-size reads are very slow.
+- Pin the package versions and fix the random seeds. Keep one test that a known mine lands in the right square, which catches flipped maps, and one for converting the stored numbers.
+- Dry-run every new BigQuery query before running it.
 - Keep it small. Reuse the scripts in this folder. Leave one runnable check behind for each piece of logic.
 
 ## Phase 1: can Gemini find the examples?
@@ -213,6 +221,8 @@ The weights come from `fit()` in `loop.py`: a linear rule between the good and t
 
 **Pass:** at least 16 of 20 right in 4 of the 5 starts, for each of the three changes.
 
+Then try the other two changes the home page will suggest: forest cleared for farming, and growing cities. They do not block the build. If one gets fewer than 16 of 20, do not suggest it on the home page.
+
 **If examples from another country do much worse:** keep the search, but have the agent prefer examples from the area being searched.
 
 ### Then load the world
@@ -226,6 +236,8 @@ Check solar farms again in three places unlike the ones tested, such as India, t
 ### The "looks like" table
 
 A second, small table serves questions such as "places like Tuscany, but warmer". It holds the 2025 numbers for the 39.6 million land squares of 2 km that the app uses today, packed the same way, with the country and temperature that place search filters on. That is about 3 GB, so roughly 10 cents a month to store and 2 cents a search.
+
+Build it from the `grid.bin` and `search_metadata.bin` the app uses now. That grid has its own scale for each number, and the app compares the stored numbers as they are, so a table built from Google's files would rank places differently. Neither file is on Pablo's laptop. Copying them from the production server only reads from it, but still needs Pablo's OK. Check which year the grid holds, because the older notes disagree on 2024 or 2025.
 
 **Pass:** for 20 questions, at least 9 of the top 10 places match what the current server returns, in under 3 seconds.
 
@@ -242,6 +254,13 @@ A small FastAPI service in `change/`, on Cloud Run, scaling to zero.
 | `POST /changes/{id}/flag` | "This isn't a mine" |
 
 Finished searches, the list for the home page and all pictures are files in Cloud Storage that the page reads directly.
+
+The agent replaces the current OpenAI prompt reader with Gemini, so the app needs one AI provider. Keep what the current place search already does well, in `internal/api/natural_search.go`:
+
+- Filters for country, continent and temperature, such as "but warmer"
+- Asking which place someone means when a name fits several
+- Place names for results, from GeoNames
+- A limit of 500 characters per question
 
 The agent first decides if a question means "looks like" or "changed like". A "looks like" question needs one BigQuery search and no Gemini checks, so it is answered directly in seconds. The rest of this section is about changes.
 
@@ -262,12 +281,22 @@ Pictures come from Sentinel-2 through the Microsoft Planetary Computer, using th
 
 ## Phase 4: the new design
 
-Build the mockup Pablo approved, linked at the top. It replaces the current page. It has three main screens and no tabs.
+Build the mockup Pablo approved, linked at the top: 8 phone screens and 5 desktop screens. It replaces the current page. It has three main screens and no tabs.
+
+```text
+Ask ── a question ──────────► Results (picture grid) ── tap ──► Place
+ │                                 │        ▲                     │
+ │                                 │        └── "More like this" ─┘
+ ├─ a saved search ───────────────►│
+ └─ pick a place on the map ──────►└─► the same results on the map
+```
+
+It uses Similar Earth's own look: Plus Jakarta Sans, gold `#E3B448` on dark `#12121a` with `#1a1a25` cards. The headline is "Find anywhere on Earth that looks like this, or changed like this."
 
 | Screen | What it does |
 |---|---|
 | Ask | One box, a few example questions, saved searches, and "Pick a place on the map" |
-| Results | What the agent understood, with a "Change" link, then the picture grid. On desktop a map with matching numbers sits beside it. On a phone the map is one tap away. |
+| Results | What the agent understood, with a "Change" link. Buttons to show one country at a time. Then the numbered picture grid, each 2025 picture with a small 2018 one in its corner. On desktop a map with matching numbers sits beside it. On a phone the map is one tap away. |
 | Place | One result up close with a 2018 / 2025 switch, your example beside it, "More like this", "Not a match" and "Next match" |
 | Pick a place | Move the map under a fixed pin, then choose "changed like this" or "looks like this" |
 
@@ -276,7 +305,7 @@ What has changed since the mockup was drawn:
 | In the mockup | Now |
 |---|---|
 | "Show me one new solar farm" when there is no example | Not needed. The agent finds its own examples. If it cannot, it offers this screen. |
-| "Mining since 2019" on each result, and a chart of hectares per year | Removed. Those numbers came from the mining map. For other changes we cannot tell the year well enough: the best test was exactly right about 1 time in 3. |
+| "Mining since 2019" on each result, and a chart of hectares per year | Removed. Those numbers came from the mining map. For other changes we cannot tell the year well enough: the best test was exactly right about 1 time in 3. In their place, the Place screen lets people step through one picture per year, 2018 to 2025, and see for themselves when it changed. Load these only when someone opens a place. |
 | Any "from" and "to" year | "From" is the approximate filter, and "to" is always 2025 |
 | Yearly pictures from EOX | Sentinel-2 pictures, because the EOX licence is non-commercial |
 
@@ -290,7 +319,20 @@ Screens the mockup does not have yet. Draw them and show Pablo before building:
 
 "More like this" and picking your own place start from one example. Tests showed one example is weak, so Gemini first says in words what changed there, and the agent finds more examples of it. This path is untested. Try it in phase 2.
 
-Links to maps people have already made keep working at launch, but nobody can make new ones.
+"Not a match" hides the result for that person and counts as a flag. It does not run the search again. "More like this" is a new search, so it counts towards the limit.
+
+Nothing from today's app should break or vanish without a replacement:
+
+| Today | In the new design |
+|---|---|
+| Featured maps, such as wheat, mangroves and avocado | Saved "looks like" searches on the home page, built from the same reference places |
+| Maps people made and shared | The same link opens a "looks like" picture grid, built from the pins saved with the map |
+| Making a map from several pins | Removed. Pick one place, then "More like this". |
+| Heatmaps and the 10 m zoom | Removed. The pictures already show 10 m detail. |
+
+Every search has its own address, so it can be shared, with a picture and title in the link preview.
+
+Credit the sources on the page: AlphaEarth, Copernicus Sentinel-2, Copernicus Climate Change Service for temperature, and GeoNames. Say that temperatures are averages for 1991 to 2020.
 
 Tell people plainly that the app makes mistakes. This matters most for gold mining, where a wrong label could accuse someone. Show these lines next to the results, not only on an about page:
 
@@ -323,7 +365,7 @@ changes/{id}
 - **Quality:** only save examples and results with a "yes" from the picture check. After 2 flags from different visitors, hide a result until it is checked again.
 - **Privacy:** the public page shows the cleaned-up title, never the raw question or who asked. Say so before the first search. The link between an account and its searches is private and only feeds that person's "My searches" list.
 
-Before launch, run 10 to 15 searches ourselves so the home page is not empty and common questions are instant.
+Before launch, run 10 to 15 change searches ourselves so the home page is not empty and common questions are instant. Include gold mining, forest cleared for farming and growing cities if they passed in phase 2. Add the featured maps as "looks like" searches.
 
 ## Phase 6: accounts, limits and launch
 
@@ -360,16 +402,25 @@ New searches cost money, so limits come before launch:
 - A daily spending limit kept by the service in Firestore. $5 a day, which is about 5 to 8 new searches at January prices and at most about $150 a month. When it is reached, saved searches still work and the page says so.
 - One running search at a time per person, on top of the account limits above.
 - A maximum number of bytes on every query, and a maximum number of Gemini calls per search.
+- BigQuery's own daily limit for the project, set to 1 TiB, or about $6. It works even if our code has a bug. Google calls it approximate, so keep the other limits too.
 - A Google Cloud budget alert. It sends an email but does not stop spending, so it is only a backup.
 
 Launch steps, each needing Pablo's go-ahead: deploy the service, load the starter searches, put the new design at a hidden address, test it live, then replace the current page with it.
 
 **Done when:** a visitor can ask for a new change anywhere on land and get checked results without help, a repeat question loads in under 2 seconds, the free search, sign-in and spending limits have been seen to work, and the phase 2 accuracy marks still hold on the live service.
 
+### After launch
+
+1. Update the README and the repo, so people can see how it works and run it.
+2. Write a public tutorial on searching satellite data with BigQuery. Use mines as the example.
+3. Turn off the current server, once the page, database and Plausible have a new home.
+
 ## Not in the first version
 
 - An earlier end year, such as "2018 to 2021", and changes that were later undone.
 - Comments and alerts.
+- Google's population data.
+- Other satellite models, such as OlmoEarth, and a detector trained on many labelled mines. Pablo dropped both.
 - Turning off the current server. After launch nothing needs its large memory, but the page, the old map links, the database and Plausible still live there. This is the next project, and it could save most of the $25 a month.
 
 ## Order of work
@@ -389,4 +440,4 @@ Launch steps, each needing Pablo's go-ahead: deploy the service, load the starte
 - Amazon Mining Watch, CC BY 4.0
 - [Global Renewables Watch](https://github.com/microsoft/global-renewables-watch), MIT
 - Copernicus Sentinel-2, through the Microsoft Planetary Computer
-- [Gemini pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing), [BigQuery pricing](https://cloud.google.com/bigquery/pricing), [Firebase pricing](https://firebase.google.com/pricing), [Cloud Tasks limits](https://docs.cloud.google.com/tasks/docs/creating-http-target-tasks), [BigQuery operators](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/operators), read in December 2026
+- [Gemini pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing), [BigQuery pricing](https://cloud.google.com/bigquery/pricing), [BigQuery daily limits](https://docs.cloud.google.com/bigquery/docs/custom-quotas), [Firebase pricing](https://firebase.google.com/pricing), [Cloud Tasks limits](https://docs.cloud.google.com/tasks/docs/creating-http-target-tasks), [BigQuery operators](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/operators), read in December 2026
