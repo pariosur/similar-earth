@@ -18,18 +18,19 @@ The new design replaces today's page. One box takes any question, and the agent 
 
 The app covers the whole world at launch. South America is loaded first, only as a check on accuracy before paying the time and money to load the rest. The build has six phases up to launch, and a seventh right after it that opens the search to other developers and AI assistants. Phases 1 and 2 test the parts that are still unproven, and each has a pass mark. If one fails, stop and talk to Pablo before building further.
 
-**For Pablo to confirm**
-
-1. Running new searches on Google Cloud Run. Pablo turned Cloud Run down earlier, because the whole app would have had to load its 3 GB of data for each visitor. Here it loads no such data, and opening the page or a saved search does not touch it. Only starting a new search does.
-2. 3 new searches a day for people who are signed in.
-
 **Agreed**
 
+- New searches run on Google Cloud Run. Opening the page or a saved search does not touch it.
 - A limit of $5 a day on new searches.
 - One free new search per visitor, then they need an account.
 - "Since 2021" as an approximate filter, with a notice about its accuracy.
 - A notice on every list that some results will be wrong.
 - A public API and an MCP connector as the first step after launch.
+
+**Suggested, not yet confirmed**
+
+- 3 new searches a day for people who are signed in.
+- API and connector keys can use at most half of the $5 a day.
 
 **What a visitor sees**
 
