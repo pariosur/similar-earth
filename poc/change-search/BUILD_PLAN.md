@@ -14,11 +14,13 @@ Question
   → 20 checked places, saved for the next person
 ```
 
+The new design replaces today's page. One box takes any question, and the agent decides if it is about places that **look like** something or places that **changed like** something. Results are a grid of pictures. The heatmaps, the tabs and "Create" go away. Mockup, private to Pablo: [phone](https://claude.ai/artifact/TZdvczcZmk9A3gCRwGk9Lr#play-Main), [desktop](https://claude.ai/artifact/TZdvczcZmk9A3gCRwGk9Lr#play-DeskAsk).
+
 The app covers the whole world at launch. South America is loaded first, only as a check on accuracy before paying the time and money to load the rest. The build has six phases. Phases 1 and 2 test the parts that are still unproven, and each has a pass mark. If one fails, stop and talk to Pablo before building further.
 
 **For Pablo to confirm**
 
-1. Hosting the change search service on Google Cloud Run. Only the new search runs there. The current app stays on its server.
+1. Running new searches on Google Cloud Run. Pablo turned Cloud Run down earlier, because the whole app would have had to load its 3 GB of data for each visitor. Here it loads no such data, and opening the page or a saved search does not touch it. Only starting a new search does.
 2. 3 new searches a day for people who are signed in.
 
 **Agreed**
@@ -115,10 +117,10 @@ At $0.0038 a check this adds up to $0.15 to a search, or $0.30 from January 1, 2
 | Years | One table, 2018 to 2025. Later start years, such as "since 2021", are an approximate filter on the results. | 2025 is the newest AlphaEarth year. Each pair of years needs its own table, and a table for every start year would cost about $17.50 a month. |
 | Square size | 320 m | It matched 80 m once look-alikes were removed, with 16 times less data. |
 | What is stored | Every land square, plus a small copy with the 10% that changed most | The full table serves any search with a place in it, and reads only those countries. The small copy serves "anywhere in the world" searches, which would cost about $0.63 per round on the full table. |
-| Where it runs | Only the new change search: a Python service on Cloud Run, with Firestore for saved searches and accounts | Costs close to nothing when idle, needs no key file on the server, and does not touch the current app. |
+| Where it runs | The page stays on the current server. New searches run in a Python service on Cloud Run, with Firestore for progress and accounts. Finished searches are saved as plain files in Cloud Storage. | Costs close to nothing when idle and needs no key file on the server. The page reads saved searches straight from the files, so nobody waits for a service to start just to look around. |
 | Models | Gemini for the agent, Gemini 3.8 Flash for the checks | Flash passed the checking test. Flash-Lite did not. The comparison is above. |
 | Accounts | One new search without an account, then sign in with Google. Saved searches are open to everyone. | New searches cost money. Reading saved ones does not, and they are what people will share. |
-| Current app | Stays as it is | Change search is a new tab. The heatmaps and place search keep working. |
+| Current app | Replaced by the new design. "Looks like" search stays and moves to BigQuery. Heatmaps and Create are removed. | Pablo found the heatmap awkward to move around, above all on a phone. Without it, nothing needs the 3 GB of data in memory. |
 
 ## Rules for whoever builds this
 
@@ -221,6 +223,12 @@ Also build the small copy with the 10% that changed most, for searches with no p
 
 Check solar farms again in three places unlike the ones tested, such as India, the United States and Egypt, with the same pass mark.
 
+### The "looks like" table
+
+A second, small table serves questions such as "places like Tuscany, but warmer". It holds the 2025 numbers for the 39.6 million land squares of 2 km that the app uses today, packed the same way, with the country and temperature that place search filters on. That is about 3 GB, so roughly 10 cents a month to store and 2 cents a search.
+
+**Pass:** for 20 questions, at least 9 of the top 10 places match what the current server returns, in under 3 seconds.
+
 Grading maps: Amazon Mining Watch covers the Amazon basin only. Global Renewables Watch covers solar worldwide to mid 2024, so solar farms built after that will look like mistakes. Both maps also miss real sites. Check the "wrong" ones by eye.
 
 ## Phase 3: the service
@@ -231,11 +239,13 @@ A small FastAPI service in `change/`, on Cloud Run, scaling to zero.
 |---|---|
 | `POST /changes` | Takes a question. Returns a saved search, a question back, or a new search id. |
 | `GET /changes/{id}` | Current step, examples, results so far. The page asks every 2 seconds. |
-| `GET /changes` | Saved searches for the home page |
 | `POST /changes/{id}/flag` | "This isn't a mine" |
-| `GET /pictures/{id}/{year}` | A before or after picture, from Cloud Storage |
 
-A search takes minutes, so it runs as a Cloud Task. Tasks can run for up to 30 minutes, and progress is written to Firestore after each step. A closed browser tab does not lose the search. A task can be retried, so every step must check what is already saved before it spends money.
+Finished searches, the list for the home page and all pictures are files in Cloud Storage that the page reads directly.
+
+The agent first decides if a question means "looks like" or "changed like". A "looks like" question needs one BigQuery search and no Gemini checks, so it is answered directly in seconds. The rest of this section is about changes.
+
+A change search takes minutes, so it runs as a Cloud Task. Tasks can run for up to 30 minutes, and progress is written to Firestore after each step. A closed browser tab does not lose the search. A task can be retried, so every step must check what is already saved before it spends money.
 
 The learning rounds, from `gemini_loop.py`:
 
@@ -250,18 +260,37 @@ Show the first round's "yes" places straight away and let the list improve while
 
 Pictures come from Sentinel-2 through the Microsoft Planetary Computer, using the clearest May to September scene of each year. That season suited Peru and Spain. It is winter in the far south, so pick the clearest, greenest months by region before loading the world. Show "Contains modified Copernicus Sentinel data 2018 and 2025" with every picture. Do not use the EOX pictures from the first report, because their licence is non-commercial.
 
-## Phase 4: the page
+## Phase 4: the new design
 
-A new "What changed" tab beside "Find places", opened by default once phase 6 is done. It follows the patterns in `NaturalSearch.tsx` and `SidePanel.tsx`.
+Build the mockup Pablo approved, linked at the top. It replaces the current page. It has three main screens and no tabs.
 
-- **Start:** a text box, a few example questions, and saved searches.
-- **Sign in:** asked for only when someone starts a second new search. Keep what they typed, and run it as soon as they are signed in.
+| Screen | What it does |
+|---|---|
+| Ask | One box, a few example questions, saved searches, and "Pick a place on the map" |
+| Results | What the agent understood, with a "Change" link, then the picture grid. On desktop a map with matching numbers sits beside it. On a phone the map is one tap away. |
+| Place | One result up close with a 2018 / 2025 switch, your example beside it, "More like this", "Not a match" and "Next match" |
+| Pick a place | Move the map under a fixed pin, then choose "changed like this" or "looks like this" |
+
+What has changed since the mockup was drawn:
+
+| In the mockup | Now |
+|---|---|
+| "Show me one new solar farm" when there is no example | Not needed. The agent finds its own examples. If it cannot, it offers this screen. |
+| "Mining since 2019" on each result, and a chart of hectares per year | Removed. Those numbers came from the mining map. For other changes we cannot tell the year well enough: the best test was exactly right about 1 time in 3. |
+| Any "from" and "to" year | "From" is the approximate filter, and "to" is always 2025 |
+| Yearly pictures from EOX | Sentinel-2 pictures, because the EOX licence is non-commercial |
+
+Screens the mockup does not have yet. Draw them and show Pablo before building:
+
+- **Working:** live steps in plain words, such as "Found 5 solar farms to learn from" and "Checked 40 places, 26 look right". Examples and first results appear as they are found. The person can remove a wrong example.
 - **Question back:** one line and 2 to 4 buttons, only when needed.
-- **Working:** live steps in plain words. "Found 5 solar farms to learn from", "Checked 40 places, 26 look right".
-- **Examples:** shown with their pictures and sources. The person can remove a wrong one. The search does not wait for this.
-- **Results:** up to 20 cards, each with a before and after slider, the place name, one line from Gemini about what changed, and a "Not a solar farm" button. Each card is a pin on the map.
+- **Sign in:** only when someone starts a second new change search. Keep what they typed, and run it as soon as they are signed in.
 - **Later start year:** results that look older sit behind one link, and the list says "approximately since 2021".
 - **Empty or failed:** say what happened and what to try. "We found 6 places in Uruguay. Search nearby countries too?"
+
+"More like this" and picking your own place start from one example. Tests showed one example is weak, so Gemini first says in words what changed there, and the agent finds more examples of it. This path is untested. Try it in phase 2.
+
+Links to maps people have already made keep working at launch, but nobody can make new ones.
 
 Tell people plainly that the app makes mistakes. This matters most for gold mining, where a wrong label could accuse someone. Show these lines next to the results, not only on an about page:
 
@@ -270,7 +299,7 @@ Tell people plainly that the app makes mistakes. This matters most for gold mini
 
 The 70% is from `since_test.py`: 86 of 120 places right, or 72%. It covers dates only, not whether the change is real. Update the line if a later test gives a different number.
 
-It must work on a phone, by keyboard and with a screen reader. The slider needs a plain "2018 / 2025" switch as well.
+It must work on a phone, by keyboard and with a screen reader. The 2018 / 2025 switch must work without dragging.
 
 ## Phase 5: the knowledge base
 
@@ -319,7 +348,7 @@ Use Firebase Authentication with Google sign-in. There are no passwords to store
 | Signed-in user | Suggested: 3 a day | Open to all, plus "My searches" |
 
 - Give a visitor a hidden anonymous account when they start their first new search, not on every page view. When they sign in, link it so that search moves into their account.
-- A question that matches a saved search does not use up the free one. Neither does a search that fails.
+- A question that matches a saved search does not use up the free one. Neither does a "looks like" search, at about 2 cents each, or a search that fails. "Looks like" searches still count towards the daily limit.
 - Clearing cookies or using a private window gives a fresh visitor. Also limit new searches without an account to 3 a day per network address, so an office or school is not blocked after one. The daily spending limit covers the rest.
 - The service checks sign-in and limits itself. The page only shows them.
 - Store the account id, email and name, and nothing else. Add a short privacy page and a way to delete the account before launch.
@@ -333,7 +362,7 @@ New searches cost money, so limits come before launch:
 - A maximum number of bytes on every query, and a maximum number of Gemini calls per search.
 - A Google Cloud budget alert. It sends an email but does not stop spending, so it is only a backup.
 
-Launch steps, each needing Pablo's go-ahead: deploy the service, load the starter searches, deploy the page with the new tab hidden, test it live, then make it visible.
+Launch steps, each needing Pablo's go-ahead: deploy the service, load the starter searches, put the new design at a hidden address, test it live, then replace the current page with it.
 
 **Done when:** a visitor can ask for a new change anywhere on land and get checked results without help, a repeat question loads in under 2 seconds, the free search, sign-in and spending limits have been seen to work, and the phase 2 accuracy marks still hold on the live service.
 
@@ -341,16 +370,16 @@ Launch steps, each needing Pablo's go-ahead: deploy the service, load the starte
 
 - An earlier end year, such as "2018 to 2021", and changes that were later undone.
 - Comments and alerts.
-- Moving the current app off its server.
+- Turning off the current server. After launch nothing needs its large memory, but the page, the old map links, the database and Plausible still live there. This is the next project, and it could save most of the $25 a month.
 
 ## Order of work
 
 | Phase | Depends on | Result |
 |---|---|---|
 | 1. Agent test | Nothing | Pass or fail on the biggest risk |
-| 2. Load and accuracy | Phase 1 passing | South America checked, then the world loaded |
+| 2. Load and accuracy | Phase 1 passing | South America checked, then the world and the "looks like" table loaded |
 | 3. Service | Phase 2 passing | A search that works from the command line |
-| 4. Page | Phase 3 | A search that works in the browser |
+| 4. New design | Phase 3 | The approved mockup, working in the browser |
 | 5. Knowledge base | Phase 3. Can run alongside phase 4. | Instant repeats and a home page |
 | 6. Accounts, limits and launch | All of the above | Live on similar.earth |
 
