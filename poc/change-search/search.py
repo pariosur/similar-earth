@@ -231,7 +231,8 @@ def side(cell):
     out = []
     g = Grid(cell, isolated=True)
     out.append(dict(references(g), variant="isolated"))
-    out += run(g, METHODS, variant="isolated")
+    if len(g.examples()) >= 5:  # at 2,560 m half A has too few isolated mines to draw from
+        out += run(g, METHODS, variant="isolated")
     g = Grid(cell, end=2025)
     out.append(dict(references(g), variant="end 2025"))
     out += run(g, METHODS, variant="end 2025")
