@@ -19,8 +19,8 @@ rng = np.random.default_rng(5)
 one = pq.read_table(f"{S.HERE}/data/{area}/19S_004.parquet")  # part of Peru, Bolivia and Brazil
 a = S.unpack(list(zip(*[one[c].to_pylist() for c in S.COLS]))[:200000])
 ids = one["id"].to_numpy()[:200000]
-w = S.fit(a[rng.choice(len(a), 5)], a[rng.choice(len(a), 20)])
-here = ids[np.argsort(-(a @ np.round(w / np.abs(w).max() * 10000)), kind="stable")[:50]]
+w = S.fit(a[rng.choice(len(a), 5)], a[rng.choice(len(a), 20)], a[rng.choice(len(a), 4000)])
+here = ids[np.argsort(-S.rate(a, np.round(w / np.abs(w).max() * 10000)), kind="stable")[:50]]
 part = ",".join(map(str, ids[rng.choice(len(ids), 20000, replace=False)].tolist() + here.tolist()))
 there = [int(r[0]) for r in S.bq(f"select id from change.{area} where id in ({part}) order by {S.score(w)} desc limit 50")]
 print("same places in the top 50:", len(set(there) & set(here.tolist())))

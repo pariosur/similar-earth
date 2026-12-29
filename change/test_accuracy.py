@@ -1,6 +1,6 @@
 """Run the whole search for three changes in South America, 5 starts each, and save what it would show.
 
-Usage: test_accuracy.py run gold|solar|reservoir
+Usage: test_accuracy.py run gold|solar|reservoir|reservoir_rest
        test_accuracy.py sheets KIND    pictures to grade blind: the results mixed with as many random changed places
        test_accuracy.py grade KIND 3,7,12    numbers that are right, all others wrong. Prints the score of each start
 The examples come from agent.py runs saved in poc/change-search/data/out. At least two starts use another continent.
@@ -22,14 +22,17 @@ CASES = {
     "solar": ("a solar farm", AREA, ["solar-farms-in-chile", "solar-farms-in-brazil", "solar-farms-in-argentina", "solar-farms-in-spain", "solar-farms-in-india"]),
     "reservoir": ("a reservoir", ["BR"], ["reservoirs-in-brazil", "reservoirs-in-argentina", "reservoirs-in-spain", "reservoirs-in-morocco", "reservoirs-in-india"]),
 }
+CASES["reservoir_rest"] = ("a reservoir", [a for a in AREA if a != "BR"], CASES["reservoir"][2])  # nothing was tuned on this area
+ASKED = {"gold": "new gold mines in South America", "solar": "new solar farms in South America", "reservoir": "new reservoirs in Brazil",
+         "reservoir_rest": "new reservoirs in South America"}
 
 
-def one(kind, start, log):
+def one(kind, start, lookalikes, log):
     what, area, _ = CASES[kind]
     e = json.load(open(f"{OUT}agent_new-{start}.json"))["good"]
     good = [(np.array(p["vector"][1]) - np.array(p["vector"][0])) / S.STEP for p in e]
     t = time.time()
-    found, checks = S.search(what, area, good, [(p["lon"], p["lat"]) for p in e], log=lambda m: log(f"{start:24} {m}"))
+    found, checks = S.search(what, lookalikes, area, good, [(p["lon"], p["lat"]) for p in e], log=lambda m: log(f"{start:24} {m}"))
     for c in checks:
         c["v"] = None
     return dict(start=start, examples=len(e), seconds=time.time() - t, found=[{k: c[k] for k in ("lon", "lat", "change", "round")} for c in found],
@@ -37,17 +40,21 @@ def one(kind, start, log):
 
 
 def run(kind):
+    like = S.agent.understand(ASKED[kind])["lookalikes"]
+    print(kind, "is not", like, flush=True)
     with ThreadPoolExecutor(2) as ex:
-        r = list(ex.map(lambda s: one(kind, s, lambda m: print(m, flush=True)), CASES[kind][2]))
+        r = list(ex.map(lambda s: one(kind, s, like, lambda m: print(m, flush=True)), CASES[kind][2]))
     json.dump(r, open(f"{OUT}accuracy_{kind}.json", "w"))
     for x in r:
         print(f"{kind} {x['start']:24} {x['examples']} examples, {len(x['found'])} shown, {len(x['checks'])} checked, {x['seconds']:.0f} s, ${x['cost']:.2f}")
     print(f"BigQuery {S.billed[0] / 1e9:.0f} GB")
 
 
-def sheets(kind, across=6, down=4, side=290):
+def sheets(kind, across=6, down=4, side=290):  # shows the middle 1.3 km. The full 2.5 km was too small to recognise small sites
     from PIL import Image, ImageDraw
     from judge import picture
+    def middle(p):
+        return p.crop((p.width // 4, p.width // 4, p.width * 3 // 4, p.width * 3 // 4))
     spots = []
     for x in json.load(open(f"{OUT}accuracy_{kind}.json")):
         for f in x["found"]:
@@ -60,7 +67,7 @@ def sheets(kind, across=6, down=4, side=290):
     key = [dict(lon=spots[i][0], lat=spots[i][1], found=bool(i < n)) for i in order]
     json.dump(key, open(f"{OUT}key_{kind}.json", "w"))
     with ThreadPoolExecutor(16) as ex:
-        im = list(ex.map(lambda j: picture(j[0]["lon"], j[0]["lat"], j[1]).resize((side, side)), [(k, y) for k in key for y in (2018, 2025)]))
+        im = list(ex.map(lambda j: middle(picture(j[0]["lon"], j[0]["lat"], j[1])).resize((side, side), Image.LANCZOS), [(k, y) for k in key for y in (2018, 2025)]))
     for s in range(0, len(key), across * down):
         out = Image.new("RGB", (across * (side + 6), down * (2 * side + 12)), "white")
         for i in range(s, min(s + across * down, len(key))):

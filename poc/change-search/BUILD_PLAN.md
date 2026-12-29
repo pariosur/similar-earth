@@ -263,6 +263,49 @@ Build it from the `grid.bin` and `search_metadata.bin` the app uses now. That gr
 
 Grading maps: Amazon Mining Watch covers the Amazon basin only. Global Renewables Watch covers solar worldwide to mid 2024, so solar farms built after that will look like mistakes. Both maps also miss real sites. Check the "wrong" ones by eye.
 
+### Result, December 29, 2026: reservoirs failed, so the world is not loaded
+
+| Check | Mark | Result |
+|---|---|---|
+| Rows here and in BigQuery | Equal | 172,823,020 in both. Pass |
+| Same answers | 48 of 50 | 49 of 50. Pass |
+| Whole-continent speed | Under 3 s | 2.4, 3.2 and 2.2 s. One of three was over |
+| "Looks like" | 9 of 10 the same for 20 questions, under 3 s | 19 questions gave 10 of 10. Salar de Uyuni is a tie, explained below. 2.0 to 3.0 s |
+| Gold mines, South America | 16 of 20 in 4 of 5 starts | 20, 20, 20, 20, 17. Pass |
+| Solar farms, South America | Same | 20, 20, 20, 20 of 20, and one start that showed only 3, all right. Pass, see the notes |
+| Reservoirs, Brazil | Same | 20, 13, 15, 10 of 14, 18. **Fail**, 2 of 5 |
+| Reservoirs, South America without Brazil | Same | 5, 3 of 16, 2, 19, 3. **Fail**, 1 of 5 |
+
+A whole-continent search reads 13.8 GB, about 8 cents. Chile alone takes 2 s and half a cent.
+
+**Why reservoirs failed.** The search finds new water. The picture check should then reject what is not a reservoir, and it does not. Outside Brazil most wrong places are fish and shrimp ponds, and the start from Argentina found mostly salt and brine ponds. The check was told that fish farms do not count and still said yes. If fish and shrimp ponds counted, the second area would score 16, 4 of 16, 19, 19 and 19. That count was made after seeing the scores, so it explains the failure and does not replace it.
+
+How the grading worked, and its limits:
+
+- One agent graded by eye, with as many random places mixed in. It called 1 of 100, 0 of 83 and 1 of 87 random places right. Unclear places count as wrong.
+- A picture shows a mine, not what is mined. A few "gold" results look like coal or other open pits. They were not compared with the Amazon mining map.
+- The first pictures were too small to recognise small sites, so the sheets now show the middle 1.3 km. The 6 solar places first marked wrong in the Brazil start are clearly solar farms at that size. Before zooming that start scored 14.
+- Solar was graded before look-alikes were added. Afterwards only the 60 graded places were checked again, and 59 still passed.
+
+What changed after seeing results:
+
+- **The search rule.** With 20 random wrong examples, solar found almost nothing. The rule now uses 4,000 random changed squares, counts each rejected place 20 times, and divides the score by the size of the change plus 20 steps. It was chosen with the South America solar map, so solar is not an untouched test. This replaces the SQL above: there is no grouping by block, BigQuery returns the best 5,000 squares, and Python spaces them out.
+- **Look-alikes.** The agent names 3 to 6 things that do not count, and the picture check gets that list. This was added after reservoirs failed the first time. It has a side effect: "new reservoirs in Spain" now finds 3 examples, under the minimum of 5. It found 6 before.
+
+For the world load:
+
+- Keep `size`, the length of the change, because the score needs it. Drop `block`.
+- Prefer examples from the area being searched. Solar examples from Spain found only 3 places in South America.
+
+For "looks like":
+
+- The app caps its score at 1.0. For Salar de Uyuni 2,484 squares tie and it lists the northernmost. BigQuery ranks them.
+- The grid leaves out every 2 km square that touches water, so the live app calls 7 of the 20 first test points water. The new search uses the nearest land square.
+
+Not tested: forest cleared for farming, growing cities, and questions with no country.
+
+Spending for the month is about $12.50: at least $6.90 on Gemini, and 2.08 TB in BigQuery, which is about $5.60 after the free 1 TiB. This is worked out from usage, not read from a bill.
+
 ## Phase 3: the service
 
 A small FastAPI service in `change/`, on Cloud Run, scaling to zero.

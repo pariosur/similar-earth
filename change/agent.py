@@ -6,6 +6,7 @@ AlphaEarth says which of them changed, and Gemini confirms each one in before an
 
 Usage: agent.py "new solar farms in Spain"
 """
+import hashlib
 import json
 import math
 import os
@@ -34,6 +35,14 @@ INDEX = ROOT + "/poc/change-search/data/aef_index.parquet"
 STRICT = ASK + '''
 Answer "yes" only if it is clearly this kind of thing and it is new. If one was already there, in the box or joined to it, and it only grew, filled with water, dried out or looks different, answer no.'''
 
+
+def check(lon, lat, what, lookalikes):
+    """Did it appear here? Without naming the look-alikes, fish ponds, quarry pits and flooded plains all pass as reservoirs."""
+    not_it = ", ".join(lookalikes).replace("{", "").replace("}", "")
+    ask = STRICT + (f"\nThese do not count, answer no for them: {not_it}." if not_it else "")
+    return judge(lon, lat, what, BEFORE, AFTER, ask, f"not{hashlib.md5(not_it.encode()).hexdigest()[:8]}_")
+
+
 STR, NUM = {"type": "STRING"}, {"type": "NUMBER"}
 
 
@@ -48,7 +57,7 @@ def obj(**props):
 SCHEMA = obj(
     mode={"type": "STRING", "enum": ["changed", "looks"]},
     decision={"type": "STRING", "enum": ["search", "ask", "refuse"]},
-    message=STR, options=arr(STR), what=STR, title=STR, countries=arr(STR), example_countries=arr(STR), since=NUM,
+    message=STR, options=arr(STR), what=STR, lookalikes=arr(STR), title=STR, countries=arr(STR), example_countries=arr(STR), since=NUM,
     tags=arr(arr(obj(key=STR, value=STR))),
     known=arr(obj(name=STR, lat=NUM, lon=NUM)),
     place=dict(obj(name=STR, lat=NUM, lon=NUM), nullable=True), without=arr(STR),
@@ -64,6 +73,7 @@ decision:
 message: for "ask", one short question. For "refuse", one plain sentence saying why. Otherwise empty.
 options: for "ask", 2 to 4 short answers. Otherwise empty.
 what: the thing to look for as a singular phrase with "a" or "an", such as "a solar farm".
+lookalikes: 3 to 6 other things that could be mistaken for it in a satellite picture and are not what they asked for, each a short plural phrase. Include natural ones if there are any. Never list a kind of the thing itself.
 title: a short, clean title, such as "New solar farms in Chile". No personal details from the question.
 countries: two-letter ISO codes of the area asked for. Empty means the whole world.
 example_countries: if countries is empty, 4 countries where this has happened often since 2018. Otherwise empty.
@@ -220,7 +230,7 @@ def examples(spec, log=lambda *_: None):
     log(f"{len(pool)} places to check", time.time() - t0)
     good, bad, cost = [], [], 0.0
     ex = ThreadPoolExecutor(16)
-    jobs = {ex.submit(judge, p["lon"], p["lat"], spec["what"], BEFORE, AFTER, STRICT, "new_"): p for p in pool}
+    jobs = {ex.submit(check, p["lon"], p["lat"], spec["what"], spec["lookalikes"]): p for p in pool}
     for j in as_completed(jobs):
         if j.exception():
             continue

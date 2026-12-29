@@ -16,10 +16,11 @@ from rasterio.warp import transform
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE]
 import agent  # noqa: E402
-from judge import PROJECT, judge, token  # noqa: E402
+from judge import PROJECT, token  # noqa: E402
 
 TABLE = "change.south_america"
 ROUNDS, SHOWN, ROWS, NEAR_KM = 4, 20, 5000, 5
+SOFT = 20  # added to the size of a change, in steps, so tiny changes do not win
 COLS = [f"c{i}" for i in range(8)]
 MAX_BYTES = 40 * 10 ** 9  # per query, about 23 cents
 STEP = json.load(open(HERE + "/data/step.json"))["step"]
@@ -73,10 +74,17 @@ def km(p, q):
     return 6371 * np.hypot(x, np.radians(q[:, 1] - p[1]))
 
 
-def fit(good, bad):
-    """Linear rule between two groups, with the spread shrunk halfway to round so few examples are enough."""
-    s = (np.cov(good.T, bias=True) + np.cov(bad.T, bias=True)) / 2
-    return np.linalg.solve(s + np.eye(len(s)) * np.trace(s) / len(s), good.mean(0) - bad.mean(0))
+def fit(good, bad, base):
+    """Linear rule between the examples and everything else that changed. A rejected place counts as 20 random ones.
+    Chosen on the solar farm map of South America: with only 20 random squares the search found almost none."""
+    rest = np.concatenate([base] + [np.reshape(bad, (-1, 64))] * 20)
+    s = np.cov(rest.T, bias=True)
+    return np.linalg.solve(.7 * s + .3 * np.eye(len(s)) * np.trace(s) / len(s), np.mean(good, 0) - rest.mean(0))
+
+
+def rate(v, w):
+    """Weighted sum over the size of the change, so the kind of change counts and not only how big it is."""
+    return v @ w / (np.linalg.norm(v, axis=-1) + SOFT)
 
 
 def where(countries):
@@ -85,8 +93,10 @@ def where(countries):
 
 
 def score(w):
-    """SQL for the weighted sum. Whole-number weights are about twice as fast as decimals."""
-    return "+".join(f"((c{k // 8} >> {8 * (k % 8)}) & 255) * {round(x * 10000)}" for k, x in enumerate(w / np.abs(w).max()))
+    """rate() in SQL. Whole-number weights are about twice as fast as decimals. The size column is in thousandths."""
+    w = np.round(w / np.abs(w).max() * 10000).astype(int)
+    total = "+".join(f"((c{k // 8} >> {8 * (k % 8)}) & 255) * {x}" for k, x in enumerate(w))
+    return f"({total} - {128 * w.sum()}) / (size + {SOFT * STEP * 1000:.3f})"
 
 
 def top(w, countries, table=TABLE):
@@ -109,28 +119,28 @@ def apart(points, seen, n):
     return out
 
 
-def background(countries, n=20, seed=0, table=TABLE):
+def background(countries, n=4000, seed=0, table=TABLE):
     """Random squares from the 10% that changed most, as the first wrong examples."""
     r = bq(f"select {','.join(COLS)} from {table}_sample {where(countries)} order by farm_fingerprint(concat(cast(id as string), '{seed}')) limit {n}")
     return unpack(r)
 
 
-def search(what, countries, good, spots_known, seed=0, log=lambda *_: None):
+def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_: None):
     """good: changes of the examples in steps. Returns places with a yes, best first, and every check made."""
     t0 = time.time()
-    good, bad = [np.asarray(g, "f8") for g in good], list(background(countries, seed=seed))
+    good, bad, base = [np.asarray(g, "f8") for g in good], [], background(countries, seed=seed)
     seen, checks = [tuple(p) for p in spots_known], []
     with ThreadPoolExecutor(20) as ex:
         for k in range(ROUNDS):
             t = time.time()
-            ids, v = top(fit(np.array(good), np.array(bad)), countries)
+            ids, v = top(fit(good, bad, base), countries)
             p = spots(ids)
             pick = apart(p, seen, SHOWN)
             t1 = time.time()
 
             def check(i):
                 try:
-                    return judge(p[i][0], p[i][1], what, agent.BEFORE, agent.AFTER, agent.STRICT, "new_")
+                    return agent.check(p[i][0], p[i][1], what, lookalikes)
                 except Exception as e:  # one failed picture must not end the search
                     return dict(answer="error", change=str(e)[:80], cost=0)
             says = list(ex.map(check, pick))
@@ -144,8 +154,8 @@ def search(what, countries, good, spots_known, seed=0, log=lambda *_: None):
                 f"{sum(s['answer'] == 'yes' for s in says)} of {len(says)} yes, {n} found, {time.time() - t0:.0f} s")
             if n >= SHOWN or not pick:
                 break
-    w = fit(np.array(good), np.array(bad))
-    yes = sorted((c for c in checks if c["answer"] == "yes"), key=lambda c: -float(c["v"] @ w))
+    w = fit(good, bad, base)
+    yes = sorted((c for c in checks if c["answer"] == "yes"), key=lambda c: -float(rate(c["v"], w)))
     return yes[:SHOWN], checks
 
 
@@ -153,15 +163,17 @@ def search(what, countries, good, spots_known, seed=0, log=lambda *_: None):
 LOOKS = json.load(open(HERE + "/data/looks.json")) if os.path.exists(HERE + "/data/looks.json") else None
 
 
-def looks(lat, lon, countries=(), without=(), climate="any", min_c=None, max_c=None, n=10):
+def looks(lat, lon, countries=(), without=(), climate="any", min_c=None, max_c=None, n=10, leave_out=()):
     """Places whose 2025 numbers are most like the ones at this point. Same scoring and spacing as the app's Go code."""
     g = LOOKS
     row, col = int((g["north"] - lat) / g["dlat"]), int((lon - g["west"]) / g["dlon"])
-    here = row * g["width"] + col
-    r = bq(f"select {','.join(COLS)}, temp, country from change.looks where id = {here}")
+    # The grid has no squares that touch water, so a town on a river needs the nearest land square, up to 6 km away
+    around = {(row + a) * g["width"] + col + b: (a * a + b * b, a, b) for a in range(-3, 4) for b in range(-3, 4)}
+    r = bq(f"select {','.join(COLS)}, temp, id from change.looks where id in ({','.join(map(str, around))})")
     if not r:
-        return None  # water
-    ref, temp = unpack([r[0][:8]])[0].astype(int), r[0][8]
+        return None  # open water
+    r = min(r, key=lambda x: around[int(x[9])])
+    ref, temp, here = unpack([r[:8]])[0].astype(int), r[8], int(r[9])
     dot = "+".join(f"((c{k // 8} >> {8 * (k % 8)}) & 255) * {ref[k]}" for k in range(64))
     near = ",".join(str(here + a * g["width"] + b) for a in (-1, 0, 1) for b in (-1, 0, 1))
     num = {c["a2"]: str(c["id"]) for c in COUNTRIES}
@@ -170,9 +182,14 @@ def looks(lat, lon, countries=(), without=(), climate="any", min_c=None, max_c=N
         tests.append(f"country in ({','.join(num[c] for c in countries if c in num) or 0})")
     if [c for c in without if c in num]:
         tests.append(f"country not in ({','.join(num[c] for c in without if c in num)})")
+    if leave_out:  # country numbers, for comparing with the app
+        tests.append(f"country not in ({','.join(map(str, leave_out))})")
     if climate != "any" and temp is not None:
         tests.append(f"temp {'>' if climate == 'warmer' else '<'} {int(temp)}")
-    tests += [f"temp >= {float(min_c) * 100}"] * (min_c is not None) + [f"temp <= {float(max_c) * 100}"] * (max_c is not None)
+    if min_c is not None:
+        tests.append(f"temp >= {float(min_c) * 100}")
+    if max_c is not None:
+        tests.append(f"temp <= {float(max_c) * 100}")
     r = bq(f"select id, {dot} - {128 * int(ref.sum())} as score, temp from change.looks where {' and '.join(tests)} order by score desc, id limit 10000")
     gap, out = max(int(50 / (g["dlon"] * 111)), 2), []
     for i, s, t in r:
@@ -191,7 +208,7 @@ if __name__ == "__main__":
     print(json.dumps({k: spec[k] for k in ("mode", "decision", "message", "what", "title", "countries", "since")}, ensure_ascii=False))
     if spec["decision"] == "search" and spec["mode"] == "changed":
         e = agent.examples(spec, log=lambda m, s=0: print(f"  {s:5.1f}s {m}", flush=True))["good"]
-        found, checks = search(spec["what"], spec["countries"], [(p["vector"][1] - p["vector"][0]) / STEP for p in e],
+        found, checks = search(spec["what"], spec["lookalikes"], spec["countries"], [(p["vector"][1] - p["vector"][0]) / STEP for p in e],
                                [], log=lambda m: print("  " + m, flush=True))
         for c in found:
             print(f"  {c['lat']:.4f}, {c['lon']:.4f}  {c['change']}")
