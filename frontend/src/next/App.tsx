@@ -15,7 +15,9 @@ const point = (p: { lat: number; lon: number }) =>
 const where = (p: Pick<Place, 'name' | 'region' | 'country'>) => [p.region, p.country].filter((x) => x && x !== p.name).join(', ')
 const warmth = (p: Place) => (p.warmer == null ? '' : Math.abs(p.warmer) < 0.5 ? 'about as warm' : `${Math.abs(p.warmer).toFixed(1)} °C ${p.warmer < 0 ? 'colder' : 'warmer'}`)
 
-function Link({ to, ...rest }: { to: string; className?: string; children: ReactNode; 'aria-label'?: string }) {
+const sentence = (x: string) => x[0].toUpperCase() + x.slice(1)
+
+function Link({ to, ...rest }: { to: string; className?: string; children: ReactNode; 'aria-label'?: string; 'aria-current'?: boolean }) {
   return (
     <a
       {...rest}
@@ -37,6 +39,7 @@ const PATHS = {
   map: 'M3 5.500l4.500-2 5 2 4.500-2v11l-4.500 2-5-2-4.500 2zM7.500 3.500v11M12.500 5.500v11',
   grid: 'M3 3h5.500v5.500H3zM11.500 3H17v5.500h-5.500zM3 11.500h5.500V17H3zM11.500 11.500H17V17h-5.500z',
   done: 'M4 10.500l4 4 8-9',
+  close: 'M5 5l10 10M15 5L5 15',
 }
 const Icon = ({ name }: { name: keyof typeof PATHS }) => (
   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -108,7 +111,8 @@ function Ask({ start }: { start: string }) {
   const { busy, error, reply, send } = useAsk()
   useEffect(() => {
     document.title = 'Similar Earth'
-    saved().then(setList, () => {})
+    // changes first, because before and after pictures explain themselves
+    saved().then((x) => setList([...x.filter((y) => y.mode === 'changed').slice(0, 3), ...x.filter((y) => y.mode === 'looks').slice(0, 2)]), () => {})
   }, [])
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -121,12 +125,12 @@ function Ask({ start }: { start: string }) {
       </header>
       <main className="mx-auto w-full max-w-[820px] px-5 pt-9 pb-10 md:px-6 md:pt-14 md:text-center">
         <h1 className="text-[30px] leading-[1.2] font-bold tracking-tight text-balance md:text-[46px] md:leading-[1.12]">
-          Find anywhere on Earth that looks like this, or changed like this.
+          Find anywhere on Earth that changed like this, or looks like this.
         </h1>
-        <p className="mt-3 mb-6 text-[15px] text-soft md:mt-4 md:mb-8 md:text-[17px]">Describe a place or a change. We work out which one you mean.</p>
+        <p className="mt-3 mb-6 text-[15px] text-soft md:mt-4 md:mb-8 md:text-[17px]">Describe a change or a place. We work out which one you mean.</p>
         <form onSubmit={submit} className="flex h-14 items-center gap-2 rounded-full border border-line bg-card pr-1.5 pl-5 focus-within:border-gold md:h-16">
           <input
-            aria-label="Describe a place or a change"
+            aria-label="Describe a change or a place"
             placeholder="New solar farms in Chile"
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -157,7 +161,7 @@ function Ask({ start }: { start: string }) {
         </div>
         <h2 className="mt-7 mb-3 text-left text-xs font-bold tracking-[0.08em] text-soft uppercase md:mt-12 md:mb-4">{list.length ? 'Already searched' : 'Or start here'}</h2>
         <div className="grid gap-2.5 text-left md:grid-cols-3 md:gap-4">
-          {list.slice(0, 5).map((x) => (
+          {list.map((x) => (
             <Link key={x.id} to={at(x.id)} className="flex items-center gap-3 overflow-hidden rounded-[14px] bg-card p-2.5 hover:bg-white/10 md:flex-col md:items-stretch md:gap-0 md:p-0">
               <Picture src={picture(x.id, x.cover, LAST)} alt="" className="w-14 flex-none rounded-[10px] md:aspect-[16/10] md:w-full md:rounded-none" />
               <span className="flex flex-col gap-1 md:p-4">
@@ -246,6 +250,7 @@ function Compare({ d, p, line, year = LAST, stay = false }: { d: Search; p: Plac
   const [moved, setMoved] = useState<{ x: number; line: Line } | null>(null)
   const down = useRef<number | null>(null)
   const dragged = useRef(false)
+  const shape = stay ? 'md:aspect-[4/3]!' : '' // shorter, so the buttons under it are on the screen
   const x = moved?.line === line ? moved.x : line.x
   const move = (e: PointerEvent<HTMLElement>) => {
     if (e.pointerType !== 'mouse' && down.current === null) return
@@ -273,9 +278,9 @@ function Compare({ d, p, line, year = LAST, stay = false }: { d: Search; p: Plac
         e.stopPropagation()
       }}
     >
-      <Picture src={picture(d.id, p.place, year)} alt={`${p.name} in ${year}`} />
+      <Picture src={picture(d.id, p.place, year)} alt={`${p.name} in ${year}`} className={shape} />
       <span className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }}>
-        <Picture src={picture(d.id, p.place, FIRST)} alt={`The same place in ${FIRST}`} />
+        <Picture src={picture(d.id, p.place, FIRST)} alt={`The same place in ${FIRST}`} className={shape} />
       </span>
       {x > 0 && x < 100 && <span className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_4px_#000]" style={{ left: `${x}%` }} />}
       {x > 25 && <span className="year bottom-2 left-2">{FIRST}</span>}
@@ -284,20 +289,27 @@ function Compare({ d, p, line, year = LAST, stay = false }: { d: Search; p: Plac
   )
 }
 
-function Card({ d, p, n, line }: { d: Search; p: Place; n: number; line: Line }) {
+function Card({ d, p, n, line, to, open }: { d: Search; p: Place; n: number; line: Line; to: string; open: boolean }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (open) box.current?.scrollIntoView({ block: 'nearest' }) // the arrow keys can reach a tile that is off the screen
+  }, [open])
   return (
-    <Link to={at(d.id, { p: p.place })} className="flex flex-col">
+    <div ref={box} className="scroll-my-5">
+    <Link to={to} aria-current={open} className={`flex flex-col rounded-xl ${open ? 'outline-3 outline-offset-4 outline-gold' : ''}`}>
       <span className="relative">
         {d.mode === 'changed' ? <Compare d={d} p={p} line={line} /> : <Picture src={picture(d.id, p.place, LAST)} alt={p.name} className="rounded-xl" />}
         <span className="number pointer-events-none absolute top-2 left-2">{n}</span>
       </span>
       <span className="mt-1.5 text-sm leading-snug font-semibold">{p.name}</span>
       <span className="text-xs leading-snug text-soft">{[where(p), warmth(p)].filter(Boolean).join(' · ')}</span>
+      {d.mode === 'looks' && p.change && <span className="mt-1 text-[13px] leading-snug">{sentence(p.change)}</span>}
     </Link>
+    </div>
   )
 }
 
-function Results({ d, set, map }: { d: Search; set: (d: Search) => void; map: boolean }) {
+function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void; map: boolean; p?: Place }) {
   const phone = useIsMobile()
   const [country, setCountry] = useState('')
   const [line, setLine] = useState<Line>({ x: 50 })
@@ -306,9 +318,18 @@ function Results({ d, set, map }: { d: Search; set: (d: Search) => void; map: bo
   const countries = [...new Set(places.map(({ p }) => p.country))]
   const shown = places.filter(({ p }) => !country || p.country === country)
   const example = d.examples[0]
-  const dots: Dot[] = shown.map(({ p, n }) => ({ lat: p.lat, lon: p.lon, number: n, label: `${n}. ${p.name}`, href: at(d.id, { p: p.place }) }))
-  if (d.mode === 'looks' && example) dots.push({ ...example, label: 'Your example' })
+  const looks = d.mode === 'looks'
+  const to = (p?: Place) => at(d.id, { ...(map && { map: '1' }), ...(p && { p: p.place }) })
+  const dots: Dot[] = shown.map(({ p, n }) => ({ lat: p.lat, lon: p.lon, number: n, label: `${n}. ${p.name}`, href: to(p) }))
+  if (looks && example) dots.push({ ...example, label: 'Your example' })
   const showMap = shown.length > 0 && (!phone || map)
+  const yours = looks && example && (
+    <div className="relative">
+      <Picture src={picture(d.id, 'e0', LAST)} alt={`Your example, ${example.name}`} className="aspect-[5/2]! rounded-[14px] md:aspect-[16/9]!" />
+      <span className="absolute top-3 left-3 rounded-md bg-ink/85 px-2.5 py-1 text-[13px] font-bold">Your example: {example.name}</span>
+    </div>
+  )
+  const detail = open && <Detail d={d} p={open} list={shown.map(({ p }) => p)} to={to} />
   const showMore = () => more(d.id).then(set, (e: Error) => setError(e.message))
   return (
     <Page title={d.title} back="">
@@ -316,10 +337,10 @@ function Results({ d, set, map }: { d: Search; set: (d: Search) => void; map: bo
         <h1 className="sr-only">{d.title}</h1>
         <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-6">
           <div className="flex items-center gap-3 rounded-[14px] bg-card p-2.5 md:min-w-[340px]">
-            {example && <Picture src={picture(d.id, 'e0', LAST)} alt="" className="w-12 flex-none rounded-[10px]" />}
+            {example && !looks && <Picture src={picture(d.id, 'e0', LAST)} alt="" className="w-12 flex-none rounded-[10px]" />}
             <div className="min-w-0 flex-1">
               <div className="tag">{KIND[d.mode]}</div>
-              <div className="text-sm leading-snug font-semibold">{d.mode === 'looks' ? example?.name : `${d.title}, ${FIRST} to ${LAST}`}</div>
+              <div className="text-sm leading-snug font-semibold">{looks ? d.title : `${d.title}, ${FIRST} to ${LAST}`}</div>
             </div>
             <Link to={'?' + new URLSearchParams({ q: d.title })} className="flex h-11 items-center px-1 text-[13px] font-semibold underline">
               Change
@@ -335,7 +356,13 @@ function Results({ d, set, map }: { d: Search; set: (d: Search) => void; map: bo
             </div>
           )}
         </div>
-        {d.status === 'running' && <Working d={d} />}
+        {d.status === 'running' && !looks && <Working d={d} />}
+        {d.status === 'running' && looks && (
+          <p aria-live="polite" className="flex items-center gap-2.5 text-[15px] font-semibold">
+            <span className="m-1 size-3 flex-none animate-pulse rounded-full bg-gold" />
+            Comparing pictures with your example. This takes up to a minute.
+          </p>
+        )}
         {(d.status === 'none' || d.status === 'failed' || (d.status === 'done' && !shown.length)) && (
           <section className="rounded-[14px] bg-card p-4">
             <h2 className="font-semibold">{d.status === 'failed' ? 'This search did not finish' : 'We found no places to show'}</h2>
@@ -354,6 +381,7 @@ function Results({ d, set, map }: { d: Search; set: (d: Search) => void; map: bo
                 You asked for changes since {d.since}. We cannot filter by year yet, so some of these are older. Open a place to see it year by year.
               </p>
             )}
+            {phone && !map && yours && <div className="sticky top-0 z-10 -mx-5 bg-ink px-5 py-2">{yours}</div>}
             <div className="flex flex-wrap items-start gap-6">
               {!(phone && map) && (
                 <div className="flex min-w-0 flex-[3_1_480px] flex-col gap-5">
@@ -364,17 +392,26 @@ function Results({ d, set, map }: { d: Search; set: (d: Search) => void; map: bo
                     </div>
                   )}
                   <div className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] md:gap-x-4 md:gap-y-5">
-                    {shown.map(({ p, n }) => <Card key={p.place} d={d} p={p} n={n} line={line} />)}
+                    {shown.map(({ p, n }) => <Card key={p.place} d={d} p={p} n={n} line={line} to={to(p)} open={p === open} />)}
                   </div>
                   {d.more && <button className="btn" onClick={showMore}>Show more</button>}
                   {error && <p role="alert" className="text-sm">{error}</p>}
                 </div>
               )}
               {showMap && (
-                <div className="-mx-5 h-[55vh] flex-[2_1_480px] overflow-hidden md:sticky md:top-5 md:mx-0 md:h-[min(70vh,620px)] md:min-w-0 md:rounded-2xl">
-                  <Suspense>
-                    <MapView dots={dots} />
-                  </Suspense>
+                <div className={`-mx-5 flex flex-[2_1_480px] flex-col gap-4 md:sticky md:top-5 md:mx-0 ${open ? 'md:h-[calc(100dvh-40px)]' : 'md:h-[min(calc(100dvh-40px),720px)]'} md:min-w-0`}>
+                  {!phone && detail ? (
+                    <div className="-m-1 overflow-y-auto p-1">{detail}</div>
+                  ) : (
+                    <>
+                      {!phone && yours}
+                      <div className="h-[55vh] min-h-0 overflow-hidden md:h-auto md:flex-1 md:rounded-2xl">
+                        <Suspense>
+                          <MapView dots={dots} />
+                        </Suspense>
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -387,110 +424,116 @@ function Results({ d, set, map }: { d: Search; set: (d: Search) => void; map: bo
           </>
         )}
       </main>
+      {phone && detail && <div className="fixed inset-0 z-20 overflow-y-auto overscroll-contain bg-ink px-5 py-3">{detail}</div>}
     </Page>
   )
 }
 
-function One({ d, p }: { d: Search; p: Place }) {
+function MoreLikeThis({ p }: { p: Place }) {
+  const { busy, error, reply, send } = useAsk()
+  return (
+    <>
+      <button className="btn btn-gold flex-[1.4]" disabled={busy} onClick={() => send({ lat: p.lat, lon: p.lon })}>
+        {busy ? 'Searching...' : 'More like this'}
+      </button>
+      {(error || reply) && <p role="alert" className="text-sm">{error || reply?.message}</p>}
+    </>
+  )
+}
+
+/** One place up close. Beside the tiles on a desktop, over them on a phone, so nobody has to go back to see the next one. */
+function Detail({ d, p, list, to }: { d: Search; p: Place; list: Place[]; to: (p?: Place) => string }) {
   const phone = useIsMobile()
   const [year, setYear] = useState(LAST)
   const [line, setLine] = useState<Line>({ x: 50 })
-  const { busy, error, reply, send } = useAsk()
-  const open = d.places.filter((x) => x.place === p.place || !hidden().includes(x.place))
-  const i = open.indexOf(p)
-  const next = open[i + 1]
+  const i = list.findIndex((x) => x.place === p.place)
+  const before = to(list[i - 1])
+  const after = to(list[i + 1])
   const looks = d.mode === 'looks'
   const example = d.examples[0]
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input, .maplibregl-map')) return
+      if (e.key === 'ArrowLeft' && i > 0) go(before)
+      if (e.key === 'ArrowRight' && i >= 0 && i < list.length - 1) go(after)
+      if (e.key === 'Escape') go(to())
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  })
   const reject = () => {
     localStorage.setItem(HIDDEN, JSON.stringify([...hidden(), p.place]))
     flag(d.id, p.place).catch(() => {})
-    go(next ? at(d.id, { p: next.place }) : at(d.id))
+    go(after)
   }
-  const title = (
-    <div>
-      <div className="text-[13px] font-semibold text-gold">Match {i + 1} of {open.length}</div>
-      <h1 className="text-xl leading-tight font-bold md:text-[30px]">{p.name}</h1>
-      <div className="mt-1 text-sm text-soft">{[where(p), warmth(p), point(p)].filter(Boolean).join(' · ')}</div>
-    </div>
-  )
-  const big = (place: string, y: number, label: string) => (
+  const step = (on: boolean, href: string, label: string, icon: ReactNode) =>
+    on ? (
+      <Link to={href} aria-label={label} className="flex size-11 items-center justify-center rounded-full bg-card hover:bg-white/10">{icon}</Link>
+    ) : (
+      <span className="flex size-11 items-center justify-center opacity-25">{icon}</span>
+    )
+  const big = (place: string, label: string) => (
     <div className="relative">
-      <Picture src={picture(d.id, place, y)} alt={label} className="rounded-[14px]" />
-      <span className="absolute top-3 left-3 rounded-md bg-ink/85 px-2.5 py-1 text-[13px] font-bold">{label}</span>
+      <Picture src={picture(d.id, place, LAST)} alt={label} className="rounded-[14px]" />
+      <span className="absolute top-2 left-2 rounded-md bg-ink/85 px-2 py-0.5 text-xs font-bold">{label}</span>
     </div>
   )
   return (
-    <Page title={d.title} back={at(d.id)}>
-      <main className="flex flex-col gap-4 px-5 md:flex-row md:gap-8 md:px-8 md:pt-5">
-        <div className={`flex min-w-0 flex-col gap-3 md:gap-4 ${looks ? 'md:flex-[2]' : 'md:w-[clamp(380px,calc(100dvh-330px),58%)]'}`}>
-          <span className="hidden md:block">
-            <Link to={at(d.id)} className="flex h-11 w-fit items-center gap-1.5 text-sm font-semibold">
-              <Icon name="back" />
-              All matches
-            </Link>
-          </span>
-          {phone && title}
-          {looks ? (
-            <div className="grid gap-3 md:grid-cols-2">
-              {big('e0', LAST, `Your example: ${example.name}`)}
-              {big(p.place, LAST, `Match: ${p.name}`)}
-            </div>
-          ) : (
-            <>
-              <Compare d={d} p={p} line={line} year={year} stay />
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <YearSwitch line={line} set={setLine} year={year} />
-                <p className="text-[13px] text-soft">Slide across the picture to compare.</p>
-              </div>
-              <div className="rounded-[14px] bg-card p-3">
-                <h2 className="text-[13px] font-semibold">Compare {FIRST} with</h2>
-                <div className="mt-2 flex gap-1" role="group" aria-label={`Year to compare with ${FIRST}`}>
-                  {YEARS.map((y) => (
-                    <button key={y} aria-pressed={y === year} aria-label={String(y)} onClick={() => setYear(y)} className={`h-11 flex-1 rounded-[10px] text-xs font-bold ${y === year ? 'bg-gold text-ink' : 'hover:bg-white/10'}`}>
-                      {`'${y % 100}`}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <p className="text-[13px] text-soft">The yellow box is 320 m wide. That is the square that matched.</p>
-            </>
-          )}
+    <section aria-label={p.name} className="flex flex-col gap-3">
+      <div className="sticky top-0 z-10 flex items-center gap-2 bg-ink py-1">
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-xl leading-tight font-bold">{p.name}</h2>
+          <div className="truncate text-[13px] text-soft">{[i >= 0 && `${i + 1} of ${list.length}`, where(p), warmth(p)].filter(Boolean).join(' · ')}</div>
         </div>
-        <div className="flex min-w-0 flex-col gap-4 md:max-w-[520px] md:flex-1 md:pt-[60px]">
-          {!phone && title}
-          {p.change && (
-            <div className="rounded-[14px] bg-card p-3 text-sm leading-snug">
-              <div className="tag mb-1">What the AI saw in {LAST}</div>
-              {p.change[0].toUpperCase() + p.change.slice(1)}
+        {step(i > 0, before, 'Previous place', <Icon name="back" />)}
+        {step(i >= 0 && i < list.length - 1, after, 'Next place', <span className="rotate-180"><Icon name="back" /></span>)}
+        {step(true, to(), 'Close', <Icon name="close" />)}
+      </div>
+      {looks ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          {big('e0', 'Your example')}
+          {big(p.place, 'Match')}
+        </div>
+      ) : (
+        <>
+          <Compare d={d} p={p} line={line} year={year} stay />
+          <YearSwitch line={line} set={setLine} year={year} />
+          <div className="rounded-[14px] bg-card p-3">
+            <h3 className="text-[13px] font-semibold">Compare {FIRST} with</h3>
+            <div className="mt-2 flex gap-1" role="group" aria-label={`Year to compare with ${FIRST}`}>
+              {YEARS.map((y) => (
+                <button key={y} aria-pressed={y === year} aria-label={String(y)} onClick={() => setYear(y)} className={`h-11 flex-1 rounded-[10px] text-xs font-bold ${y === year ? 'bg-gold text-ink' : 'hover:bg-white/10'}`}>
+                  {`'${y % 100}`}
+                </button>
+              ))}
             </div>
-          )}
-          {!looks && example && (
-            <div className="flex items-center gap-3 rounded-[14px] bg-card p-3">
-              {[FIRST, LAST].map((y) => <Picture key={y} src={picture(d.id, 'e0', y)} alt={`The example in ${y}`} className="w-14 flex-none rounded-lg" />)}
-              <div className="min-w-0">
-                <div className="tag">An example it learned from</div>
-                <div className="text-sm leading-snug font-semibold">{example.name || point(example)}</div>
-              </div>
-            </div>
-          )}
-          <Warning />
-          <div className="flex gap-2.5 md:flex-col">
-            {looks && (
-              <button className="btn btn-gold flex-[1.4] md:flex-none" disabled={busy} onClick={() => send({ lat: p.lat, lon: p.lon })}>
-                {busy ? 'Searching...' : 'More like this'}
-              </button>
-            )}
-            <button className="btn flex-1 md:flex-none" onClick={reject}>Not a match</button>
           </div>
-          {(error || reply) && <p role="alert" className="text-sm">{error || reply?.message}</p>}
-          {next && (
-            <Link to={at(d.id, { p: next.place })} className="flex h-11 items-center justify-center text-sm font-semibold underline">
-              Next match
-            </Link>
-          )}
+        </>
+      )}
+      {p.change && (
+        <div className="rounded-[14px] bg-card p-3 text-sm leading-snug">
+          <div className="tag mb-1">{looks ? 'Why it matches' : `What the AI saw in ${LAST}`}</div>
+          {sentence(p.change)}
         </div>
-      </main>
-    </Page>
+      )}
+      {!looks && example && (
+        <div className="flex items-center gap-3 rounded-[14px] bg-card p-3">
+          {[FIRST, LAST].map((y) => <Picture key={y} src={picture(d.id, 'e0', y)} alt={`The example in ${y}`} className="w-14 flex-none rounded-lg" />)}
+          <div className="min-w-0">
+            <div className="tag">An example it learned from</div>
+            <div className="text-sm leading-snug font-semibold">{example.name || point(example)}</div>
+          </div>
+        </div>
+      )}
+      <p className="text-[13px] text-soft">
+        {point(p)}.{!looks && ' The yellow box is 320 m wide. That is the square that matched.'}
+      </p>
+      {phone && <Warning />}
+      <div className="flex flex-wrap gap-2.5">
+        {looks && <MoreLikeThis key={p.place} p={p} />}
+        <button className="btn flex-1" onClick={reject}>Not a match</button>
+      </div>
+    </section>
   )
 }
 
@@ -506,8 +549,7 @@ function Found({ id, place, map }: { id: string; place: string | null; map: bool
         <p className="px-5 text-soft md:px-8 md:pt-5">{error || 'Opening...'}</p>
       </Page>
     )
-  const p = d.places.find((x) => x.place === place)
-  return p ? <One key={p.place} d={d} p={p} /> : <Results d={d} set={set} map={map} />
+  return <Results d={d} set={set} map={map} p={d.places.find((x) => x.place === place)} />
 }
 
 function PickPlace() {

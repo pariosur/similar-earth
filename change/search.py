@@ -168,7 +168,7 @@ def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_
 LOOKS = json.load(open(HERE + "/data/looks.json")) if os.path.exists(HERE + "/data/looks.json") else None
 
 
-def looks(lat, lon, countries=(), without=(), climate="any", min_c=None, max_c=None, n=10, leave_out=()):
+def looks(lat, lon, countries=(), without=(), climate="any", min_c=None, max_c=None, n=10, leave_out=(), by_min=0, by_max=None):
     """Places whose 2025 numbers are most like the ones at this point. Same scoring and spacing as the app's Go code."""
     g = LOOKS
     row, col = int((g["north"] - lat) / g["dlat"]), int((lon - g["west"]) / g["dlon"])
@@ -190,7 +190,10 @@ def looks(lat, lon, countries=(), without=(), climate="any", min_c=None, max_c=N
     if leave_out:  # country numbers, for comparing with the app
         tests.append(f"country not in ({','.join(map(str, leave_out))})")
     if climate != "any" and temp is not None:
-        tests.append(f"temp {'>' if climate == 'warmer' else '<'} {int(temp)}")
+        far = "temp - {0}" if climate == "warmer" else "{0} - temp"
+        tests.append(f"{far.format(int(temp))} > {float(by_min) * 100}")
+        if by_max is not None:
+            tests.append(f"{far.format(int(temp))} <= {float(by_max) * 100}")
     if min_c is not None:
         tests.append(f"temp >= {float(min_c) * 100}")
     if max_c is not None:

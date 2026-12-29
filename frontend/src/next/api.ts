@@ -87,7 +87,9 @@ const watch = (f: () => void) => {
 }
 export const useAddress = () => new URLSearchParams(useSyncExternalStore(watch, () => location.search))
 export function go(to: string) {
+  const search = () => new URLSearchParams(location.search).get('s')
+  const was = search()
   history.pushState(null, '', to)
   dispatchEvent(new PopStateEvent('popstate'))
-  scrollTo(0, 0)
+  if (!was || was !== search()) scrollTo(0, 0) // moving between places of one search keeps your spot in the tiles
 }

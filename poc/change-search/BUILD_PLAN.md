@@ -409,13 +409,13 @@ Ask ── a question ──────────► Results (picture grid) �
  └─ pick a place on the map ──────►└─► the same results on the map
 ```
 
-It uses Similar Earth's own look: Plus Jakarta Sans, gold `#E3B448` on dark `#12121a` with `#1a1a25` cards. The headline is "Find anywhere on Earth that looks like this, or changed like this."
+It uses Similar Earth's own look: Plus Jakarta Sans, gold `#E3B448` on dark `#12121a` with `#1a1a25` cards. The headline is "Find anywhere on Earth that changed like this, or looks like this." Changes come first, because before and after pictures explain themselves.
 
 | Screen | What it does |
 |---|---|
 | Ask | One box, a few example questions, saved searches, and "Pick a place on the map" |
 | Results | What the agent understood, with a "Change" link. Buttons to show one country at a time. Then the numbered picture grid, each one split into 2018 and 2025 with a line that slides, and a switch that flips all of them at once. On desktop a map with matching numbers sits beside it. On a phone the map is one tap away. |
-| Place | One result up close with the same sliding line, and a button for each year to compare with 2018, your example beside it, "More like this", "Not a match" and "Next match" |
+| Place | Opens beside the tiles on a desktop and over them on a phone, with previous and next, so nobody has to go back. One result up close with the same sliding line, and a button for each year to compare with 2018, your example beside it, "More like this", "Not a match" and "Next match" |
 | Pick a place | Move the map under a fixed pin, then choose "changed like this" or "looks like this" |
 
 What has changed since the mockup was drawn:
@@ -432,6 +432,13 @@ What has changed since the mockup was drawn:
 The new page is at `frontend/new.html`, with its code in `frontend/src/next/`. Today's page is untouched until the new one covers everything. To see it, run the service from phase 3 on port 8090, run `npx vite` in `frontend`, and open `http://localhost:3000/new.html`.
 
 Working: Ask, Results, Place with a picture for each year, the map, picking a place for "looks like", live steps, the question back, and the empty and failed messages.
+
+"Looks like" was weak, so Pablo asked for changes on December 29, 2026:
+
+- The agent suggests 4 typical spots and Gemini picks the best one from pictures. For "Tuscany" a point from memory once landed beside factories, and every result followed it.
+- "Warmer" and "colder" ask how much, unless the question has a number. The least is 1 °C.
+- The example's own region is left out.
+- Gemini compares each result with the example, writes one line on what they share, and leaves out the different ones. The example stays in view next to the results. "Places like Tuscany, but 1 to 3 °C warmer" took 35 s.
 
 Not built yet:
 

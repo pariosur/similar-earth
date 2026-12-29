@@ -35,7 +35,7 @@ late = [slow.submit(V.time.sleep, 1), slow.submit(lambda: 5)]
 assert [j.result() for j in V.agent.done_by(late, .3)] == [5], "one stuck answer does not hold up the rest"
 V.agent.understand = lambda q, saved: dict(spec)
 V.agent.examples, V.S.search = examples, search
-V.names.near = lambda *_: dict(name="Near X", region="R", country="C")
+V.names.near = lambda lat, *_: dict(name="Near X", region=f"R{lat}", country="C")
 V.start = lambda name: V.work(name)  # at once, not in a thread
 ask, visitor = lambda: V.ask(V.Ask(question="secret words")), lambda ip: SimpleNamespace(client=SimpleNamespace(host=ip))
 
@@ -101,14 +101,32 @@ V.S.search = lambda *a, **k: 1 / 0
 spec.update(countries=["BO"])
 assert V.one(ask()["id"])["status"] == "failed"
 
-V.S.looks = lambda *a, n: [dict(row=i, col=0, lat=1.0, lon=1.0, score=1, warmer=1.5) for i in range(n)]
+V.start = lambda name: V.compare(name) if V.load(name).get("mode") == "looks" else V.work(name)
+V.S.looks = lambda *a, n, **k: [dict(row=i, col=0, lat=float(i), lon=1.0, score=1, warmer=1.5) for i in range(n)]
+V.agent.shot = lambda p: b"" if p["lat"] else 1 / 0
+V.agent.gemini = lambda text, schema, pictures: (dict(best=len(pictures), alike="partly", shared="hills"), .01, 1)
+spots = [dict(name=str(i), lat=i, lon=1) for i in range(3)]
+assert V.agent.typical("Tuscany", spots) == spots[2] and V.agent.typical("Tuscany", spots[:1]) == spots[0], "a spot with no picture is left out"
+assert V.agent.alike(spots[1], spots[2]) == (1, "hills")
+V.agent.alike = lambda e, p: 1 / 0 if p["lat"] == 5 else (2 if p["lat"] == 3 else 0, "small fields")
 d = V.ask(V.Ask(lat=1, lon=2))
-assert (d["mode"], len(d["places"]), d["more"], V.more(d["id"])["status"], len(V.one(d["id"])["places"])) == ("looks", 10, True, "done", 20)
+assert (d["mode"], d["status"], d["more"]) == ("looks", "done", True)
+assert [p["place"] for p in d["places"]] == [f"{i}-0" for i in (0, 2, 4, 6, 7, 8, 9, 10, 11, 12)], "not its own region, and not the one that looks different"
+assert (d["places"][0]["change"], V.load(d["id"])["places"][10]["place"]) == ("small fields", "5-0"), "a failed comparison still shows the place"
+V.more(d["id"])
+assert (len(V.one(d["id"])["places"]), V.one(d["id"])["more"]) == (20, False)
+warm = dict(spec, mode="looks", place=1, spots=[dict(name="Tuscany", lat=9, lon=9)], without=[], climate="warmer", min_c=None, max_c=None, by_min=None, by_max=None)
+V.agent.understand = lambda q, saved: dict(warm)
+assert (ask()["status"], ask()["message"], len(ask()["options"])) == ("ask", "How much warmer?", 3)
+V.agent.typical = lambda title, spots: spots[0]
+warm.update(by_min=3, by_max=6)
+assert ask()["mode"] == "looks", "no question when they gave a number"
+V.agent.understand = lambda q, saved: dict(spec)
 V.S.looks = None
 assert V.ask(V.Ask(lat=1, lon=2))["id"] == d["id"], "the same place again is free"
 V.judge.picture = lambda lon, lat, year, box: V.judge.Image.new("RGB", (8, 8))
-assert V.picture(d["id"], "3-0", 2020).media_type == V.picture(d["id"], "e0", 2025).media_type == "image/jpeg"
-assert all(refused(lambda: V.picture(d["id"], *a), 404) for a in (("99-0", 2020), ("e1", 2020), ("3-0", 2017)))
+assert V.picture(d["id"], "4-0", 2020).media_type == V.picture(d["id"], "e0", 2025).media_type == "image/jpeg"
+assert all(refused(lambda: V.picture(d["id"], *a), 404) for a in (("99-0", 2020), ("e1", 2020), ("4-0", 2017)))
 assert refused(lambda: V.ask(V.Ask(question=" ")), 422)
 
 V.spend(1.5 - V.spend(0))

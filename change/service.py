@@ -41,7 +41,9 @@ ENOUGH = 5  # with fewer examples than this, borrow from saved searches for the 
 FIRST, MOST = 10, S.SHOWN  # places shown at first, and after asking for more
 FLAGS = 2  # different visitors before a place is hidden
 judge.MAX_DOLLARS = float("inf")  # that cap is per process. Here a search makes at most 120 checks and the day has a limit
+POOL, BATCH, SLOW = 36, 12, 25  # "looks like": places to compare with the example at most, at once, and seconds to wait for them
 lock, jobs = threading.RLock(), ThreadPoolExecutor(2)
+quick = ThreadPoolExecutor(4)  # "looks like" takes seconds, so it must not wait behind two long searches
 os.makedirs(SAVED, exist_ok=True)
 
 
@@ -87,7 +89,7 @@ settle.last = 0.0
 
 def room():
     """Is there money left today for one more search, counting the ones still running?"""
-    return spend(0) + HOLD * (1 + sum(d["status"] == "running" for d in everything())) <= DAY_LIMIT
+    return spend(0) + HOLD * (1 + sum(d["status"] == "running" and d.get("mode") != "looks" for d in everything())) <= DAY_LIMIT
 
 
 def name_of(what, countries):
@@ -157,7 +159,42 @@ def work(name):
         settle()
 
 
+def compare(name):
+    """For "looks like": Gemini compares each place with the example. It says what they share, or leaves the place out if it is different."""
+    d = load(name)
+    try:
+        while len(d["places"]) < d["want"] and d["pool"]:
+            batch, d["pool"] = d["pool"][:BATCH], d["pool"][BATCH:]  # may find a few too many, which "Show more" uses
+            before, fit = d["places"], {}
+            ex = ThreadPoolExecutor(len(batch))
+            says = {ex.submit(agent.alike, d["examples"][0], p): i for i, p in enumerate(batch)}
+
+            def show():
+                settle()
+                kept = sorted((f, i) for i, (f, _) in fit.items() if f < 2)  # the closest first
+                with lock:
+                    d.update(places=before + [dict(batch[i], change=fit[i][1]) for _, i in kept], flags=load(name)["flags"], updated=time.time())
+                    save(name, d)
+            for job in agent.done_by(says, SLOW):
+                try:
+                    fit[says[job]] = job.result()
+                except Exception as e:  # no picture or no answer: show it last, without a reason
+                    print("compare", name, "failed:", repr(e)[:200], flush=True)
+                    fit[says[job]] = 1.5, ""
+                show()
+            ex.shutdown(wait=False, cancel_futures=True)
+            fit.update({i: (1.5, "") for i in range(len(batch)) if i not in fit})
+            show()
+    finally:
+        with lock:
+            d.update(status="done" if d["places"] else "none", step="Done", flags=load(name)["flags"], updated=time.time(),
+                     note="" if d["places"] else "Nowhere fits all of that. Try fewer limits.")
+            save(name, d)
+
+
 def start(name):
+    if load(name).get("mode") == "looks":
+        return quick.submit(compare, name)
     return jobs.submit(work, name)
 
 
@@ -182,22 +219,30 @@ class Flag(BaseModel):
     place: str = Field(max_length=30)
 
 
-def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=None):
+def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=None, by_min=None, by_max=None):
     """Saved like the others, so it has an address and the same question is free the next time."""
-    key = json.dumps([round(p["lat"], 3), round(p["lon"], 3), sorted(countries), sorted(without), climate, min_c, max_c])
+    by_min = 1 if by_min is None else by_min  # a tenth of a degree is not "warmer"
+    key = json.dumps([round(p["lat"], 3), round(p["lon"], 3), sorted(countries), sorted(without), climate, min_c, max_c, by_min, by_max])
     name = "like-" + (re.sub(r"[^a-z0-9]+", "-", p["name"].lower()).strip("-")[:40] + "-" + hashlib.md5(key.encode()).hexdigest()[:8]).strip("-")
-    if load(name):
-        return public(load(name))
-    r = S.looks(p["lat"], p["lon"], countries, without, climate, min_c, max_c, n=MOST)
+    with lock:
+        if load(name):
+            return public(load(name))
+    r = S.looks(p["lat"], p["lon"], countries, without, climate, min_c, max_c, n=2 * POOL, by_min=by_min, by_max=by_max)
     settle()
     if r is None:
         return dict(status="ask", message="That point is in open water. Which place on land did you mean?", options=[])
-    d = dict(id=name, mode="looks", status="done" if r else "none", step="Done", title=title, what="", countries=list(countries), since=agent.BEFORE,
-             note="" if r else "Nowhere fits all of that. Try fewer limits.", examples=[dict(name=p["name"], lat=p["lat"], lon=p["lon"], source="")],
-             places=[dict(place=f"{c['row']}-{c['col']}", lat=c["lat"], lon=c["lon"], change="", warmer=c["warmer"]) for c in r],
-             want=FIRST, flags={}, updated=time.time())
-    save(name, d)
-    return public(d)
+    home = names.near(p["lat"], p["lon"])
+    pool = [dict(place=f"{c['row']}-{c['col']}", lat=c["lat"], lon=c["lon"], change="", warmer=c["warmer"]) for c in r]
+    if home["region"]:  # more of Tuscany is not an answer to "like Tuscany"
+        pool = [c for c in pool if (n := names.near(c["lat"], c["lon"]))["region"] != home["region"] or n["country"] != home["country"]]
+    with lock:
+        if load(name):  # asked twice at the same moment
+            return public(load(name))
+        save(name, dict(id=name, mode="looks", status="running", step="Comparing pictures", title=title, what="", countries=list(countries),
+                        since=agent.BEFORE, note="", examples=[dict(name=p["name"], lat=p["lat"], lon=p["lon"], source="")], places=[],
+                        pool=pool[:POOL], want=FIRST, flags={}, updated=time.time()))
+    start(name)
+    return public(load(name))
 
 
 @app.post("/changes")
@@ -216,7 +261,13 @@ def ask(q: Ask):
     if spec["mode"] == "looks":
         if not spec["place"]:
             return dict(status="ask", message="Which place should the results look like?", options=[])
-        return looks(spec["place"], spec["title"], spec["countries"], spec["without"], spec["climate"], spec["min_c"], spec["max_c"])
+        how = spec["climate"]
+        if how != "any" and all(spec[k] is None for k in ("by_min", "by_max", "min_c", "max_c")):
+            return dict(status="ask", message=f"How much {how}?",
+                        options=[f"1 to 3 °C {how}", f"3 to 6 °C {how}", f"More than 6 °C {how}"])
+        best = agent.typical(spec["title"], spec["spots"])
+        settle()
+        return looks(best, spec["title"], spec["countries"], spec["without"], how, spec["min_c"], spec["max_c"], spec["by_min"], spec["by_max"])
     name = name_of(spec["what"], spec["countries"])
     with lock:
         d = load(name)
@@ -286,7 +337,7 @@ def more(name: str):
         d = find(name)
         if not public(d)["more"]:
             return public(d)
-        go = d.get("mode") != "looks" and len(d["places"]) < MOST
+        go = len(d["places"]) < MOST and d.get("pool") != []
         if go and not room():
             raise HTTPException(429, "Today's limit for new searches is reached. Please try again tomorrow.")
         d.update(want=MOST, note="", **(dict(status="running", step="Looking for more") if go else {}))

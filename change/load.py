@@ -213,36 +213,51 @@ def build(area, *only):
 def send(area, *zones):
     subprocess.run(["bq", f"--project_id={PROJECT}", "--location=US", "mk", "-f", "--dataset", f"{PROJECT}:{DATASET}"], check=True, stdout=subprocess.DEVNULL)
 
+    def bq(*args):
+        r = subprocess.run(["bq", f"--project_id={PROJECT}", "--location=US", *args], capture_output=True, text=True)
+        return r.returncode == 0, (r.stdout + r.stderr)[-400:]
+
     def one(name):
-        path, job = f"{HERE}{area}/{name}", f"load_{area}_{name.split('.')[0]}_v1"  # a job name runs once, so nothing loads twice
-        r = subprocess.run(["bq", f"--project_id={PROJECT}", "--location=US", f"--job_id={job}", "load", "--source_format=PARQUET",
-                            "--clustering_fields=country", f"{DATASET}.{area}", path], capture_output=True, text=True)
-        said = r.stdout + r.stderr
-        return name, r.returncode == 0 or "Already Exists" in said, said[-300:]
+        """A job name runs once, so nothing loads twice. A failed one needs a new name: BigQuery turns loads away when they come too fast."""
+        for k in range(1, 9):
+            job = f"load_{area}_{name.split('.')[0]}_v{k}"
+            ok, said = bq("wait", job)
+            if not ok and "Not found" in said:
+                ok, said = bq(f"--job_id={job}", "load", "--source_format=PARQUET", "--clustering_fields=country",
+                              f"{DATASET}.{area}", f"{HERE}{area}/{name}")
+                if not ok:
+                    time.sleep(5 * k)
+            if ok:
+                return name, True, ""
+        return name, False, said
     names = sorted(f for f in os.listdir(HERE + area) if f.endswith(".parquet") and (not zones or f.split("_")[0] in zones))
-    t0 = time.time()
+    t0, failed = time.time(), []
     with ThreadPoolExecutor(4) as ex:
         for name, ok, said in ex.map(one, names):
             print(f"{time.time() - t0:5.0f}s {name} {'ok' if ok else said}", flush=True)
+            failed += [name] * (not ok)
+    if failed:
+        sys.exit(f"{len(failed)} files did not load: {' '.join(failed)}")
 
 
-def sample(area):
-    """2,000 random squares from the 10% that changed most in each country, the first wrong examples of every search."""
-    subprocess.run(["bq", f"--project_id={PROJECT}", "--location=US", "query", "--use_legacy_sql=false", "--format=none", f"""
-create or replace table {DATASET}.{area}_sample cluster by country as
-select id, country, {", ".join(f"c{i}" for i in range(8))} from {DATASET}.{area} t
-join (select country, approx_quantiles(size, 10)[offset(9)] as big from {DATASET}.{area} group by country) q using (country)
-where size >= big qualify row_number() over (partition by country order by rand()) <= 2000"""], check=True)
-
+def query(sql):
+    subprocess.run(["bq", f"--project_id={PROJECT}", "--location=US", "query", "--use_legacy_sql=false", "--format=none",
+                    f"--maximum_bytes_billed={150 * 10 ** 9}", sql], check=True)
 
 
 def small(area):
     """The 10% that changed most in each country. Taken over the whole world, cropland that changes every year would crowd out the rest."""
-    subprocess.run(["bq", f"--project_id={PROJECT}", "--location=US", "query", "--use_legacy_sql=false", "--format=none", f"""
-create or replace table {DATASET}.{area}_small cluster by country as
+    query(f"""create or replace table {DATASET}.{area}_small cluster by country as
 select t.* from {DATASET}.{area} t
 join (select country, approx_quantiles(size, 10)[offset(9)] as big from {DATASET}.{area} group by country) q using (country)
-where size >= big"""], check=True)
+where size >= big""")
+
+
+def sample(area):
+    """2,000 random squares per country from the small table, the first wrong examples of every search. Run small first."""
+    query(f"""create or replace table {DATASET}.{area}_sample cluster by country as
+select id, country, {", ".join(f"c{i}" for i in range(8))} from {DATASET}.{area}_small
+where true qualify row_number() over (partition by country order by rand()) <= 2000""")
 
 
 if __name__ == "__main__":
