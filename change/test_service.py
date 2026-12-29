@@ -1,0 +1,79 @@
+"""Checks the service's rules with Gemini, BigQuery and pictures replaced by stand-ins. Free. Usage: test_service.py"""
+import os
+import tempfile
+from types import SimpleNamespace
+
+os.environ.update(CHANGE_SAVED=tempfile.mkdtemp(), CHANGE_DAY_LIMIT="2")
+import numpy as np
+from fastapi import HTTPException
+
+import service as V
+
+spec = dict(cost=.002, decision="search", mode="changed", message="", options=[], what="a gold mine", title="New gold mines in Peru",
+            countries=["PE"], since=2018, lookalikes=["quarries"])
+runs, tables = [], []
+
+
+def examples(s, n=6):
+    runs.append(s["countries"])
+    return dict(good=[dict(name="x", lat=1, lon=i, source="", vector=np.ones((2, 64)) * i) for i in range(n)], cost=.1)
+
+
+def search(what, like, countries, good, known, table, after):
+    tables.append((table, len(good), len(known)))
+    yes = [dict(id=i, lat=1.0, lon=float(i), change="a mine", cost=.05) for i in range(3)]
+    after(yes[:1], yes[:1])
+    after(yes, yes)
+    return yes, yes
+
+
+V.agent.understand = lambda q, saved: dict(spec)
+V.agent.examples, V.S.search, V.pictures = examples, search, lambda *_: None
+V.start = lambda name: V.work(name)  # at once, not in a thread
+ask, visitor = lambda: V.ask(V.Ask(question="secret words")), lambda ip: SimpleNamespace(client=SimpleNamespace(host=ip))
+
+
+def refused(f, code):
+    try:
+        f()
+    except HTTPException as e:
+        return e.status_code == code
+    return False
+
+
+name = ask()["id"]
+d = V.one(name)
+assert (name, d["status"], len(d["places"])) == ("gold-mine-pe", "done", 3), d
+assert abs(V.spend(0) - (.002 + .1 + .15)) < 1e-9, "each check is charged once"
+assert "secret" not in str(V.load(name)) and "spec" not in d and "vector" not in str(d)
+ask()
+assert len(runs) == 1, "a saved search is not run again"
+
+for ip in ("1", "1", "2"):
+    assert len(V.one(name)["places"]) == 3  # one visitor flagging twice does not hide it
+    V.flag(name, V.Flag(place="0"), visitor(ip))
+assert [p["place"] for p in V.one(name)["places"]] == ["1", "2"]
+assert refused(lambda: V.flag(name, V.Flag(place="99"), visitor("1")), 404) and refused(lambda: V.one("../x"), 404)
+
+spec.update(countries=["CL"])
+V.agent.examples = lambda s: examples(s, 2)
+name = ask()["id"]
+assert tables[-1] == ("change.world", 8, 2) and "less certain" in V.one(name)["note"], "few examples: borrow from the same change elsewhere"
+
+spec.update(countries=[], what="a dam")
+V.agent.examples = lambda s: examples(s, 0)
+assert V.one(ask()["id"])["status"] == "none"
+V.agent.examples = examples
+ask()
+assert tables[-1][0] == "change.world_small", "a search with no country uses the small table, and one that found nothing can be tried again"
+
+V.S.search = lambda *a, **k: 1 / 0
+spec.update(countries=["BO"])
+assert V.one(ask()["id"])["status"] == "failed"
+
+V.spend(1.5 - V.spend(0))
+spec.update(countries=["EC"])
+assert refused(ask, 429), "no new search when it could pass the day's limit"
+spec.update(countries=["PE"], what="a gold mine")
+assert ask()["status"] == "done", "saved ones still work"
+print("all good")

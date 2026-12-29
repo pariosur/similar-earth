@@ -108,8 +108,10 @@ def gemini(text, schema, level="LOW"):
     return out, u["promptTokenCount"] * PRICE[0] + (u["totalTokenCount"] - u["promptTokenCount"]) * PRICE[1], time.time() - t
 
 
-def understand(question):
-    out, cost, seconds = gemini(PROMPT + json.dumps(question[:500]), SCHEMA)
+def understand(question, saved=()):
+    """saved: things people searched for before. Using the same words for the same thing finds the saved search instead of paying again."""
+    same = f'\nIf one of these means the same as what they ask for, use it word for word as "what": {json.dumps(sorted(saved)[:300])}' if saved else ""
+    out, cost, seconds = gemini(PROMPT + json.dumps(question[:500]) + same, SCHEMA)
     # everything below goes into a map query, so keep only what a tag or a country code can hold
     for k in ("countries", "example_countries", "without"):
         out[k] = [c.upper() for c in out[k] if re.fullmatch(r"[A-Za-z]{2}", c)]

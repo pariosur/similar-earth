@@ -382,6 +382,17 @@ Show the first round's "yes" places straight away and let the list improve while
 
 Pictures come from Sentinel-2 through the Microsoft Planetary Computer, using the clearest May to September scene of each year. That season suited Peru and Spain. It is winter in the far south, so pick the clearest, greenest months by region before loading the world. Show "Contains modified Copernicus Sentinel data 2018 and 2025" with every picture. Do not use the EOX pictures from the first report, because their licence is non-commercial.
 
+### Built so far, December 29, 2026
+
+`change/service.py` runs on a laptop and saves searches as files. "New solar farms in Vietnam" ran through it from start to finish: examples after 58 s, first places after 86 s, done in 170 s, 20 places. At least 19 are clearly new solar farms, looked at without a blind check. That session cost 19 cents, including a "looks like" search and the start of a repeat.
+
+- The same thing in the same area has one id, so it is paid for once. The agent sees what was searched before and uses the same words, so "photovoltaic parks" finds "a solar farm".
+- With fewer than 5 local examples it borrows from saved searches for the same thing elsewhere, and says the results are less certain.
+- It refuses a new search when it could pass the $5 a day. Saved searches keep working.
+- `test_service.py` checks these rules for free.
+
+Still to do: the "since" year filter, place names for results, asking which place is meant when a name fits several, the right season for pictures in the far south, and moving to Cloud Run, Cloud Tasks, Firestore and Cloud Storage. There is no sign-in, so it must not go online yet.
+
 ## Phase 4: the new design
 
 Build the mockup Pablo approved, linked at the top: 8 phone screens and 5 desktop screens. It replaces the current page. It has three main screens and no tabs.

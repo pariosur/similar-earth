@@ -1,9 +1,10 @@
 """Load the 2018 to 2025 change of every 320 m land square into BigQuery.
 
 Usage: load.py step               once: the step size used to store changes as whole numbers, from a sample of the world
-       load.py build AREA [ZONE]  write parquet files under change/data/AREA/, picks up where it stopped
+       load.py build AREA [ZONES] write parquet files under change/data/AREA/, picks up where it stopped
        load.py send AREA [ZONES]  load them into change.AREA, safe to run again
        load.py sample AREA        make change.AREA_sample
+       load.py small AREA         make change.AREA_small, for searches with no country in them
 AREA is south_america, southeast_asia (Thailand, Vietnam, Laos and Cambodia, to test on an area nothing was tuned on) or world.
 
 id = zone * 2^40 + row * 2^20 + column, with 100 added to southern zones. Rows and columns count 320 m squares from the
@@ -153,7 +154,7 @@ def tile(q, land, wanted, step):
     row, col = r.astype("i8") + int(y0), c.astype("i8") + int(x0)
     size = np.rint(np.linalg.norm(d[:, r, c], axis=0) * 1000).astype("i8")
     return pa.table(dict(id=(zone << 40) + (row << 20) + col, country=who[r, c].astype("i8"),
-                         block=(zone << 40) + ((row // 16) << 20) + col // 16, size=size,
+                         size=size,
                          **{f"c{i}": packed[:, i] for i in range(8)}))
 
 
@@ -180,7 +181,7 @@ def step_size():
     return top / 127
 
 
-def build(area, only=None):
+def build(area, *only):
     step = step_size()
     p, i, names = countries()
     json.dump(names, open(HERE + "countries.json", "w"), ensure_ascii=False)
@@ -194,7 +195,7 @@ def build(area, only=None):
     os.makedirs(HERE + area, exist_ok=True)
     t0, rows = time.time(), 0
     with ThreadPoolExecutor(READERS) as ex:
-        for z in [only] if only else sorted(zones):
+        for z in only or sorted(zones):
             for k in range(0, len(zones[z]), CHUNK):
                 out = f"{HERE}{area}/{z}_{k // CHUNK:03}.parquet"
                 if os.path.exists(out):
@@ -203,7 +204,7 @@ def build(area, only=None):
                 t = pa.concat_tables(t).sort_by("country") if t else None
                 if t is None:
                     continue
-                pq.write_table(t, out + ".part", compression="zstd", use_dictionary=["country", "block"])
+                pq.write_table(t, out + ".part", compression="zstd", use_dictionary=["country"])
                 os.replace(out + ".part", out)
                 rows += len(t)
                 print(f"{time.time() - t0:5.0f}s {out.rsplit('/', 1)[1]} {len(t):,} rows, {rows:,} in all", flush=True)
@@ -229,11 +230,21 @@ def sample(area):
     """2,000 random squares from the 10% that changed most in each country, the first wrong examples of every search."""
     subprocess.run(["bq", f"--project_id={PROJECT}", "--location=US", "query", "--use_legacy_sql=false", "--format=none", f"""
 create or replace table {DATASET}.{area}_sample cluster by country as
-select t.* except (size, block) from {DATASET}.{area} t
+select id, country, {", ".join(f"c{i}" for i in range(8))} from {DATASET}.{area} t
 join (select country, approx_quantiles(size, 10)[offset(9)] as big from {DATASET}.{area} group by country) q using (country)
 where size >= big qualify row_number() over (partition by country order by rand()) <= 2000"""], check=True)
 
 
+
+def small(area):
+    """The 10% that changed most in each country. Taken over the whole world, cropland that changes every year would crowd out the rest."""
+    subprocess.run(["bq", f"--project_id={PROJECT}", "--location=US", "query", "--use_legacy_sql=false", "--format=none", f"""
+create or replace table {DATASET}.{area}_small cluster by country as
+select t.* from {DATASET}.{area} t
+join (select country, approx_quantiles(size, 10)[offset(9)] as big from {DATASET}.{area} group by country) q using (country)
+where size >= big"""], check=True)
+
+
 if __name__ == "__main__":
     os.makedirs(HERE, exist_ok=True)
-    {"step": step_size, "build": build, "send": send, "sample": sample}[sys.argv[1]](*sys.argv[2:])
+    {"step": step_size, "build": build, "send": send, "sample": sample, "small": small}[sys.argv[1]](*sys.argv[2:])

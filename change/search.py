@@ -121,12 +121,13 @@ def apart(points, seen, n):
 
 def background(countries, n=4000, seed=0, table=TABLE):
     """Random squares from the 10% that changed most, as the first wrong examples."""
-    r = bq(f"select {','.join(COLS)} from {table}_sample {where(countries)} order by farm_fingerprint(concat(cast(id as string), '{seed}')) limit {n}")
+    r = bq(f"select {','.join(COLS)} from {table.removesuffix('_small')}_sample {where(countries)} order by farm_fingerprint(concat(cast(id as string), '{seed}')) limit {n}")
     return unpack(r)
 
 
-def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_: None, table=TABLE):
-    """good: changes of the examples in steps. Returns places with a yes, best first, and every check made."""
+def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_: None, table=TABLE, after=lambda *_: None):
+    """good: changes of the examples in steps. Returns places with a yes, best first, and every check made.
+    after(places, checks) is called at the end of each round, so a page can show what is there so far."""
     t0 = time.time()
     good, bad, base = [np.asarray(g, "f8") for g in good], [], background(countries, seed=seed, table=table)
     seen, checks = [tuple(p) for p in spots_known], []
@@ -152,11 +153,12 @@ def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_
             n = sum(c["answer"] == "yes" for c in checks)
             log(f"round {k + 1}: search {t1 - t:.1f} s, pictures {time.time() - t1:.1f} s, "
                 f"{sum(s['answer'] == 'yes' for s in says)} of {len(says)} yes, {n} found, {time.time() - t0:.0f} s")
+            w = fit(good, bad, base)
+            yes = sorted((c for c in checks if c["answer"] == "yes"), key=lambda c: -float(rate(c["v"], w)))[:SHOWN]
+            after(yes, checks)
             if n >= SHOWN or not pick:
                 break
-    w = fit(good, bad, base)
-    yes = sorted((c for c in checks if c["answer"] == "yes"), key=lambda c: -float(rate(c["v"], w)))
-    return yes[:SHOWN], checks
+    return yes, checks
 
 
 # The 2 km grid the app uses today: rows and columns, west, north, and degrees per square
