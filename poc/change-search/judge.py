@@ -97,15 +97,17 @@ def spent():
     return sum(json.load(open(ROOT + f))["cost"] for f in os.listdir(ROOT) if f.startswith("answer_") and f.endswith(".json"))
 
 
-def judge(lon, lat, what, a=2018, b=2024):
+def judge(lon, lat, what, a=2018, b=2024, ask=ASK, tag=""):
     with lock:
         place = places[f"{lon:.4f}_{lat:.4f}"]
     with place:  # two searches can ask about the same place at once
-        return _judge(lon, lat, what, a, b)
+        return _judge(lon, lat, what, a, b, ask, tag)
 
 
-def _judge(lon, lat, what, a, b):
-    f = f"{ROOT}answer_{MODEL}_{what.replace(' ', '-')}_{lon:.4f}_{lat:.4f}.json"
+def _judge(lon, lat, what, a, b, ask, tag):
+    if (a, b) != (2018, 2024) or ask != ASK:  # the first answers were saved without their years
+        tag = f"{tag}{a}-{b}_"
+    f = f"{ROOT}answer_{MODEL}_{tag}{what.replace(' ', '-')}_{lon:.4f}_{lat:.4f}.json"
     if os.path.exists(f):
         return json.load(open(f))
     parts = []
@@ -117,7 +119,7 @@ def _judge(lon, lat, what, a, b):
         raise RuntimeError("spending cap reached")
     t = time.time()
     r = fetch(f"https://aiplatform.googleapis.com/v1/projects/{PROJECT}/locations/global/publishers/google/models/{MODEL}:generateContent",
-              {"contents": [{"role": "user", "parts": parts + [{"text": ASK.format(a=a, b=b, what=what)}]}],
+              {"contents": [{"role": "user", "parts": parts + [{"text": ask.format(a=a, b=b, what=what)}]}],
                "generationConfig": {"responseMimeType": "application/json", "responseSchema": SCHEMA, "temperature": 0}},
               {"Authorization": "Bearer " + token("gcp"), "x-goog-user-project": PROJECT})
     u = r["usageMetadata"]

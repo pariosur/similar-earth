@@ -67,6 +67,17 @@ Same places and pictures, graded against the maps. The mark was set first: withi
 
 The Spain scores look low because the solar map misses real farms. Both Lite models fail in Peru: they call forest clearings mines. In the full loop with 3.5 Flash-Lite, 4 of the 5 Peru starts still ended well, but one was led astray and ended with 8 of 20 right. Use Flash. As part of phase 1, try Lite again with the look-alikes named in the question ("a farm clearing is not a mine"). If cost becomes a problem later, test a decision model such as Jev, which answers yes or no without writing text.
 
+### Can a search start from a later year, such as "since 2021"?
+
+Not reliably yet. Two ways were tried, both graded against the years in the maps, with a mark of 80% set first.
+
+| Way | Spain, solar | Peru, mines | Script |
+|---|---|---|---|
+| Find the year from the AlphaEarth numbers of each year, right or one year off | 53% | 65% | `year_test.py` |
+| Ask Gemini if it was already there in a 2020 picture | 73% | 70% | `since_test.py` |
+
+The maps are a weak judge here. By eye, roughly half of the 16 Spain disagreements in the second test look like wrong dates in the solar map, and several Peru places show no clear mine in the box. That check was not blind, so both results still count as fails. A fairer test would use only places Gemini has already confirmed, dated by eye without seeing its answer. The other way is a separate 2021 to 2025 table, for about $2.50 a month more.
+
 ### What the tests do not cover
 
 - These tests compared 2018 with 2024, because the solar map stops in mid 2024. The app uses 2025. One earlier mining run with 2025, at 640 m, scored a little higher than 2024, but the full flow has not been run with 2025.
@@ -298,7 +309,7 @@ Launch steps, each needing Pablo's go-ahead: deploy the service, load the starte
 
 ## Not in the first version
 
-- Other years, such as "since 2021".
+- Other years, such as "since 2021". Both ways tested missed the mark, see above.
 - Comments and alerts.
 - Moving the current app off its server.
 
