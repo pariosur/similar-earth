@@ -8,7 +8,7 @@ A person types a change, such as "new gold mines in Peru". The app shows about 2
 Question
   → Agent works out what and where. It asks one question only if it must.
   → Saved before? Show the saved results.
-  → Agent finds about 5 real examples on the web, and each one is checked in pictures
+  → Agent finds 5 to 8 real examples on OpenStreetMap, and each one is checked in pictures
   → BigQuery finds places whose AlphaEarth numbers changed the same way
   → Gemini checks 20 places. Yes and no answers improve the search. Up to 4 rounds.
   → 20 checked places, saved for the next person
@@ -154,14 +154,15 @@ Build `change/agent.py`, which takes a question and returns:
  "lookalikes": [{"name": "", "what": "reservoir", "lat": 0, "lon": 0, "source": "https://..."}]}
 ```
 
-How it finds places:
+How it finds places, as built:
 
-1. Google Search grounding for names and dates.
-2. OpenStreetMap for exact coordinates. In the Spain test, news and company pages gave dates but only named the town. OpenStreetMap gave every usable solar coordinate.
-3. `judge.py` checks every candidate in the 2018 and 2025 pictures. Only a "yes" becomes an example.
-4. Stop at 5 checked examples, or after 2 minutes.
+1. Gemini turns the question into OpenStreetMap tags, a list of countries, and any real places it already knows.
+2. OpenStreetMap returns every matching place added since mid-2018. Older entries cannot be new.
+3. AlphaEarth picks the 320 m square that changed most in each place, and puts the places that changed most first.
+4. `judge.py` checks up to 40 of them in the 2018 and 2025 pictures, with a stricter question: an old one that only grew or filled up is a "no".
+5. Stop at 8 checked examples.
 
-Whether search grounding can be combined with custom tools or a fixed answer format in one Gemini call is unchecked. If it cannot, make two calls: one to search, one to shape the answer.
+There is no web search. Google's terms do not allow saving results from Grounding with Google Search, showing them to other people, or building a database from them, and saved searches do all three. Brave needs a custom contract to store results. Tavily's terms do not mention storage. Exa's terms could not be read. OpenStreetMap must be credited on the page, and its share-alike rule for databases needs a check before launch.
 
 When to ask the person a question: only when different answers would lead to different searches. One question at most, with 2 to 4 options to click. If there is a sensible default, use it and say so.
 
@@ -179,7 +180,24 @@ Test it on three questions: new solar farms in Spain, new gold mines in Peru, an
 
 Also run the Flash-Lite check again with the look-alikes named in the question. This does not affect the pass mark.
 
-**If it fails:** try a stronger Gemini model. If that fails too, start each common change from a prepared list of examples, and use the web only for the rest.
+**If it fails:** try a stronger Gemini model. If that fails too, start each common change from a prepared list of examples.
+
+**Result, December 29, 2026: 2 of the 3 test questions passed.** The last three rows are extra questions, chosen before seeing any of their results. The stricter question in step 4 was added after their first run, and these are the scores with it.
+
+| Question | Right, by eye | Time | |
+|---|---|---|---|
+| New solar farms in Spain | 8 of 8 | 47 s | Pass |
+| New gold mines in Peru | 8 of 8 | 34 s | Pass |
+| New reservoirs in Brazil | about 3 of 5 | 77 s | **Fail** |
+| New reservoirs in Morocco | 8 of 8 | 40 s | Pass |
+| New warehouses in Poland | 8 of 8 | 65 s | Pass |
+| New solar farms in India | 8 of 8 | 52 s | Pass |
+
+- In Brazil, the misses are old reservoirs that were low in 2018 and full in 2025. `gemini-3.1-pro-preview` did worse: it also accepted shrimp ponds and another refilled reservoir.
+- Claude graded the pictures and knew which places the agent had chosen. The grading maps were not used.
+- Not tested: a question with no country, things that disappear, things that are rarely on OpenStreetMap, and Flash-Lite with the look-alikes named.
+- The agent does not return look-alikes. The places Gemini rejects can do that job.
+- The area can only be a country so far, not a state or region.
 
 ## Phase 2: load the data and check accuracy
 
@@ -364,7 +382,7 @@ changes/{id}
 
 - **Same change, same area:** show the saved results at once.
 - **Same change, same area, later start year:** filter the saved results. Save each "already there" answer with its year, so it is only paid for once.
-- **Same change, new area:** skip the web research. Start from the saved examples and checks.
+- **Same change, new area:** skip looking for examples. Start from the saved examples and checks.
 - **Matching:** give the agent the list of saved changes and let it pick one or none. That is enough for a few hundred. Use embeddings if the list outgrows it.
 - **Quality:** only save examples and results with a "yes" from the picture check. After 2 flags from different visitors, hide a result until it is checked again.
 - **Privacy:** the public page shows the cleaned-up title, never the raw question or who asked. Say so before the first search. The link between an account and its searches is private and only feeds that person's "My searches" list.
@@ -373,7 +391,7 @@ Before launch, run 10 to 15 change searches ourselves so the home page is not em
 
 ## Phase 6: accounts, limits and launch
 
-Estimated cost of one new search, before web research:
+Estimated cost of one new search, before finding examples, which cost 2 to 13 cents in phase 1:
 
 | Part | Now | From January 1, 2027 |
 |---|---|---|
@@ -382,7 +400,7 @@ Estimated cost of one new search, before web research:
 | **Total** | **about $0.30 to $0.65** | **about $0.60 to $0.95** |
 | Only for a later start year: up to 40 more checks | up to $0.15 | up to $0.30 |
 
-Most countries cost a few cents or less for the BigQuery part. Stopping early cuts both. Saved searches cost almost nothing. The first 1 TiB of BigQuery searching each month is free, which covers roughly 18 worldwide searches or many more in single countries. Web research adds Google Search queries, listed at 5,000 free a month and then $14 per 1,000.
+Most countries cost a few cents or less for the BigQuery part. Stopping early cuts both. Saved searches cost almost nothing. The first 1 TiB of BigQuery searching each month is free, which covers roughly 18 worldwide searches or many more in single countries.
 
 ### Accounts
 
