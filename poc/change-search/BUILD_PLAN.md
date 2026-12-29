@@ -69,14 +69,23 @@ The Spain scores look low because the solar map misses real farms. Both Lite mod
 
 ### Can a search start from a later year, such as "since 2021"?
 
-Not reliably yet. Two ways were tried, both graded against the years in the maps, with a mark of 80% set first.
+Yes, as an approximate filter. Pablo accepted the 70% result of the picture check for the first version, although it missed the mark. Two ways were tried, both graded against the years in the maps, with a mark of 80% set first.
 
 | Way | Spain, solar | Peru, mines | Script |
 |---|---|---|---|
 | Find the year from the AlphaEarth numbers of each year, right or one year off | 53% | 65% | `year_test.py` |
 | Ask Gemini if it was already there in a 2020 picture | 73% | 70% | `since_test.py` |
 
-The maps are a weak judge here. By eye, roughly half of the 16 Spain disagreements in the second test look like wrong dates in the solar map, and several Peru places show no clear mine in the box. That check was not blind, so both results still count as fails. A fairer test would use only places Gemini has already confirmed, dated by eye without seeing its answer. The other way is a separate 2021 to 2025 table, for about $2.50 a month more.
+The maps are a weak judge here. By eye, roughly half of the 16 Spain disagreements in the second test look like wrong dates in the solar map, and several Peru places show no clear mine in the box. That check was not blind, so both results still count as fails. In a sample that was half older places, 79% of the places kept in Spain and 64% in Peru were really new since 2021.
+
+How the app does it:
+
+1. Search 2018 to 2025 as usual. The learning rounds ignore the start year, so an older mine still counts as a good example.
+2. For "since 2021", show Gemini the 2020 and 2025 pictures of each place with a "yes", best first, and ask if it was already there. Stop at 20 places kept or 40 checked. This uses the prompt in `since_test.py`.
+3. Hide the ones already there, behind a "Show 12 that look older" link. Nothing is thrown away, since the check is wrong about 3 times in 10.
+4. Label the list "approximately since 2021", and use the 2020 picture as the "before" on each card, so people can judge for themselves.
+
+At $0.0038 a check this adds up to $0.15 to a search, or $0.30 from January 1, 2027. Changes that were undone by 2025, such as a lake that dried up and refilled, are not found. If that matters later, a separate 2021 to 2025 table costs about $2.50 a month more.
 
 ### What the tests do not cover
 
@@ -93,7 +102,7 @@ The maps are a weak judge here. By eye, roughly half of the 16 Spain disagreemen
 | Decision | Choice | Why |
 |---|---|---|
 | Area | The world, with South America loaded first | Accuracy has only been tested in two regions. One continent with a mining map and a solar map to grade against is a cheap way to find problems early. |
-| Years | 2018 and 2025 only | 2025 is the newest AlphaEarth year. Each pair of years needs its own table. |
+| Years | One table, 2018 to 2025. Later start years, such as "since 2021", are an approximate filter on the results. | 2025 is the newest AlphaEarth year. Each pair of years needs its own table, and a table for every start year would cost about $17.50 a month. |
 | Square size | 320 m | It matched 80 m once look-alikes were removed, with 16 times less data. |
 | What is stored | Every land square, plus a small copy with the 10% that changed most | The full table serves any search with a place in it, and reads only those countries. The small copy serves "anywhere in the world" searches, which would cost about $0.63 per round on the full table. |
 | Where it runs | Only the new change search: a Python service on Cloud Run, with Firestore for saved searches and accounts | Costs close to nothing when idle, needs no key file on the server, and does not touch the current app. |
@@ -118,7 +127,7 @@ This is the biggest open risk, and it is cheap to test. It needs no new infrastr
 Build `change/agent.py`, which takes a question and returns:
 
 ```json
-{"what": "a solar farm", "title": "New solar farms", "area": ["Chile"], "ask": null,
+{"what": "a solar farm", "title": "New solar farms", "area": ["Chile"], "since": 2018, "ask": null,
  "examples": [{"name": "", "lat": 0, "lon": 0, "built": "2021", "source": "https://..."}],
  "lookalikes": [{"name": "", "what": "reservoir", "lat": 0, "lon": 0, "source": "https://..."}]}
 ```
@@ -138,6 +147,7 @@ When to ask the person a question: only when different answers would lead to dif
 |---|---|
 | New gold mines in Peru | Searches |
 | New gold mines | Searches the whole world and says so |
+| New gold mines in Peru since 2021 | Searches, then filters by the 2020 pictures |
 | New mines | Asks whether they mean gold mines or any mine |
 | New coffee shops | Explains that they are too small to see |
 
@@ -238,6 +248,7 @@ A new "What changed" tab beside "Find places", opened by default once phase 6 is
 - **Working:** live steps in plain words. "Found 5 solar farms to learn from", "Checked 40 places, 26 look right".
 - **Examples:** shown with their pictures and sources. The person can remove a wrong one. The search does not wait for this.
 - **Results:** up to 20 cards, each with a before and after slider, the place name, one line from Gemini about what changed, and a "Not a solar farm" button. Each card is a pin on the map.
+- **Later start year:** results that look older sit behind one link, and the list says "approximately since 2021".
 - **Empty or failed:** say what happened and what to try. "We found 6 places in Uruguay. Search nearby countries too?"
 
 Always say that results come from satellite data and an AI check, and that they are not confirmed on the ground. This matters most for gold mining, where a wrong label could accuse someone.
@@ -260,6 +271,7 @@ changes/{id}
 ```
 
 - **Same change, same area:** show the saved results at once.
+- **Same change, same area, later start year:** filter the saved results. Save each "already there" answer with its year, so it is only paid for once.
 - **Same change, new area:** skip the web research. Start from the saved examples and checks.
 - **Matching:** give the agent the list of saved changes and let it pick one or none. That is enough for a few hundred. Use embeddings if the list outgrows it.
 - **Quality:** only save examples and results with a "yes" from the picture check. After 2 flags from different visitors, hide a result until it is checked again.
@@ -276,6 +288,7 @@ Estimated cost of one new search, before web research:
 | 5 BigQuery searches: one country, or the world on the small copy | up to $0.35 | up to $0.35 |
 | About 100 Gemini Flash checks | $0.29 | $0.57 |
 | **Total** | **about $0.30 to $0.65** | **about $0.60 to $0.95** |
+| Only for a later start year: up to 40 more checks | up to $0.15 | up to $0.30 |
 
 Most countries cost a few cents or less for the BigQuery part. Stopping early cuts both. Saved searches cost almost nothing. The first 1 TiB of BigQuery searching each month is free, which covers roughly 18 worldwide searches or many more in single countries. Web research adds Google Search queries, listed at 5,000 free a month and then $14 per 1,000.
 
@@ -309,7 +322,7 @@ Launch steps, each needing Pablo's go-ahead: deploy the service, load the starte
 
 ## Not in the first version
 
-- Other years, such as "since 2021". Both ways tested missed the mark, see above.
+- An earlier end year, such as "2018 to 2021", and changes that were later undone.
 - Comments and alerts.
 - Moving the current app off its server.
 
