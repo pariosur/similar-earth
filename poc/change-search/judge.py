@@ -21,8 +21,9 @@ ROOT = os.path.dirname(os.path.abspath(__file__)) + "/data/judge/"
 os.makedirs(ROOT, exist_ok=True)
 os.environ.update(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="4", GDAL_HTTP_RETRY_DELAY="1", GDAL_HTTP_TIMEOUT="60")
 PC = "https://planetarycomputer.microsoft.com/api/"
-PROJECT, MODEL = "tierra-ai", "gemini-3.8-flash"
-PRICE = (0.75e-6, 3.75e-6)  # dollars per token in and out, December 2026
+PROJECT, MODEL = "tierra-ai", os.environ.get("JUDGE_MODEL", "gemini-3.8-flash")
+# dollars per token in and out, December 2026. The 3.5 Flash-Lite price is a guess, set high.
+PRICE = {"gemini-3.8-flash": (0.75e-6, 3.75e-6), "gemini-3.1-flash-lite": (0.25e-6, 1.5e-6), "gemini-3.5-flash-lite": (0.30e-6, 2.5e-6)}[MODEL]
 MAX_DOLLARS = 2.5  # per process
 WIDE = 256  # pixels of 10 m on one side of a picture
 lock, tokens = threading.Lock(), {}

@@ -12,7 +12,7 @@ from rasterio.warp import transform
 
 exec(open(__file__.replace("gemini_loop", "loop")).read().split("\nout = {}")[0])
 import prep  # noqa: E402
-from judge import judge, spent  # noqa: E402
+from judge import MODEL, judge, spent  # noqa: E402
 
 AREA = second_case.AREA
 WHAT = {"spain": "a solar farm", "peru": "a gold mine"}[AREA]
@@ -54,7 +54,7 @@ def run(job):
 
 with ThreadPoolExecutor(5) as t:
     R = [x for r in t.map(run, [(w, s) for w in ("map", "gemini") for s in range(STARTS)]) for x in r]
-json.dump(R, open("data/out/gemini_loop.json", "w"))
+json.dump(R, open(f"data/out/gemini_loop{'' if MODEL == 'gemini-3.8-flash' else '_' + MODEL}.json", "w"))
 for who in ("map", "gemini"):
     for j in range(0, (ROUNDS + 1) * SHOWN, SHOWN):
         q = [r for r in R if r["who"] == who and r["judged"] == j]
