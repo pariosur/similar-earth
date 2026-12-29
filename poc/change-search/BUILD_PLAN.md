@@ -16,7 +16,7 @@ Question
 
 The new design replaces today's page. One box takes any question, and the agent decides if it is about places that **look like** something or places that **changed like** something. Results are a grid of pictures. The heatmaps, the tabs and "Create" go away. Mockup, private to Pablo: [phone](https://claude.ai/artifact/TZdvczcZmk9A3gCRwGk9Lr#play-Main), [desktop](https://claude.ai/artifact/TZdvczcZmk9A3gCRwGk9Lr#play-DeskAsk).
 
-The app covers the whole world at launch. South America is loaded first, only as a check on accuracy before paying the time and money to load the rest. The build has six phases. Phases 1 and 2 test the parts that are still unproven, and each has a pass mark. If one fails, stop and talk to Pablo before building further.
+The app covers the whole world at launch. South America is loaded first, only as a check on accuracy before paying the time and money to load the rest. The build has six phases up to launch, and a seventh right after it that opens the search to other developers and AI assistants. Phases 1 and 2 test the parts that are still unproven, and each has a pass mark. If one fails, stop and talk to Pablo before building further.
 
 **For Pablo to confirm**
 
@@ -29,6 +29,7 @@ The app covers the whole world at launch. South America is loaded first, only as
 - One free new search per visitor, then they need an account.
 - "Since 2021" as an approximate filter, with a notice about its accuracy.
 - A notice on every list that some results will be wrong.
+- A public API and an MCP connector as the first step after launch.
 
 **What a visitor sees**
 
@@ -255,6 +256,8 @@ A small FastAPI service in `change/`, on Cloud Run, scaling to zero.
 
 Finished searches, the list for the home page and all pictures are files in Cloud Storage that the page reads directly.
 
+Phase 7 opens these same calls to other developers. So keep the checks for sign-in, limits and spending in the service, never in the page, and return plain data with no page layout in it.
+
 The agent replaces the current OpenAI prompt reader with Gemini, so the app needs one AI provider. Keep what the current place search already does well, in `internal/api/natural_search.go`:
 
 - Filters for country, continent and temperature, such as "but warmer"
@@ -409,10 +412,51 @@ Launch steps, each needing Pablo's go-ahead: deploy the service, load the starte
 
 **Done when:** a visitor can ask for a new change anywhere on land and get checked results without help, a repeat question loads in under 2 seconds, the free search, sign-in and spending limits have been seen to work, and the phase 2 accuracy marks still hold on the live service.
 
-### After launch
+## Phase 7: API and MCP connector
+
+The first step after launch. It lets developers use the search in their own apps, and lets AI assistants use it as a tool. It waits until after launch so it does not delay the site, and so the results are proven before others rely on them.
+
+```text
+                    ┌─ the website
+search service ─────┼─ public API      for developers' own apps
+                    └─ MCP connector   for AI assistants, such as Claude
+```
+
+Both offer the same actions and use the service from phase 3. The connector is a thin layer over the API with no search logic of its own.
+
+| Action | What it returns | Who can use it | Cost to us |
+|---|---|---|---|
+| `list_searches` | Saved searches, filtered by change or country | Anyone | Almost nothing |
+| `get_search` | Status, places, pictures and what changed. Also as a GeoJSON map file. | Anyone, for finished searches | Almost nothing |
+| `find_similar_places` | Places that look like a place or a description | Personal key | About 2 cents |
+| `start_change_search` | A search id at once, or a question back | Personal key | About $0.60 to $0.95 from January 1, 2027 |
+
+A change search takes minutes, so `start_change_search` never waits for the result. The assistant or app calls `get_search` until it is finished. If the same search is already saved, it returns that one for free.
+
+**Keys and limits**
+
+- A signed-in person creates a key on their account page and can delete it there. Show it once and store only a hash of it.
+- A key shares its owner's limit of 3 new searches a day. It does not add more.
+- All new searches count towards the same $5 a day, whether they come from the site, the API or the connector. Let keys use at most half of it, so scripts cannot use up the day for people on the site.
+- Limit requests per minute for everyone, including for saved searches.
+- Anyone who needs more can run their own copy from the repo, on their own Google Cloud bill. Write the steps for that.
+
+**Every answer carries the warnings with it:** the notice that results are found by AI and not checked on the ground, the date notice when a later start year is used, and the source credits. Assistants repeat what they are given, and nobody sees the notices on our page this way. Results hidden by flags are left out here too.
+
+Treat questions from keys as untrusted text, with the same 500 character limit as the site.
+
+Check before building: how assistants currently sign in to remote MCP connectors. If a personal key is not enough for the main ones, use the Google sign-in from phase 6.
+
+**Done when**
+
+1. A developer who has never seen the project gets saved gold mines from the API in under 5 minutes, using only the docs.
+2. Claude, through the connector, answers "find new solar farms in Chile" from start to finish, and passes on the warning.
+3. A fourth new search in one day with the same key is refused with a clear message, and so is any search after the daily limit is reached.
+
+### Also after launch
 
 1. Update the README and the repo, so people can see how it works and run it.
-2. Write a public tutorial on searching satellite data with BigQuery. Use mines as the example.
+2. Write a public tutorial on searching satellite data with BigQuery. Use mines as the example, and show the connector.
 3. Turn off the current server, once the page, database and Plausible have a new home.
 
 ## Not in the first version
@@ -433,6 +477,7 @@ Launch steps, each needing Pablo's go-ahead: deploy the service, load the starte
 | 4. New design | Phase 3 | The approved mockup, working in the browser |
 | 5. Knowledge base | Phase 3. Can run alongside phase 4. | Instant repeats and a home page |
 | 6. Accounts, limits and launch | All of the above | Live on similar.earth |
+| 7. API and MCP connector | Phase 6 | Developers and AI assistants can use the search |
 
 ## Sources
 
