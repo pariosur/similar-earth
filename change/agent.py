@@ -83,7 +83,7 @@ decision:
 - "refuse" when the thing is smaller than about 100 m, cannot be seen from above, or is not about places.
 message: for "ask", one short question. For "refuse", one plain sentence saying why. Otherwise empty.
 options: for "ask", 2 to 4 short answers. Otherwise empty.
-what: the thing to look for as a singular phrase with "a" or "an", such as "a solar farm". If the question is about losing something, say what was there in 2018 and what is there now, such as "a farm field that was dense forest in 2018" for deforestation.
+what: the thing to look for as a singular phrase with "a" or "an", such as "a solar farm". If the question is about losing something, say what was there in 2018 and what is there now, such as "a farm field that was dense forest in 2018" for deforestation. If the question is broad, name the one thing most people picture, such as "a new neighborhood of homes" for growing cities, and list the other kinds, such as warehouses and factories, as lookalikes.
 lookalikes: 3 to 6 other things that could be mistaken for it in a satellite picture and are not what they asked for, each a short plural phrase. Include natural ones if there are any. Never list a kind of the thing itself, or something that looks the same from above, such as a copper mine for a gold mine. If "what" says what was there in 2018, add the same result from another start, such as "farm fields that were already pasture or open land in 2018".
 title: a short, clean title, such as "New solar farms in Chile". No personal details from the question.
 countries: two-letter ISO codes of the area asked for. Empty means the whole world.
@@ -169,11 +169,14 @@ def whats_new(lat, lon):
     found = changed([dict(name="", lat=lat, lon=lon, source="", year=None, half=(600, 600))])
     if not found:
         return None
-    p, pics = found[0], []
-    for y in (BEFORE, AFTER):
+    p = found[0]
+
+    def near(y):
         out = io.BytesIO()
         J.picture(p["lon"], p["lat"], y).convert("RGB").crop((192, 192, 576, 576)).resize((768, 768)).save(out, "JPEG", quality=90)
-        pics.append(out.getvalue())
+        return out.getvalue()
+    with ThreadPoolExecutor(2) as ex:
+        pics = list(ex.map(near, (BEFORE, AFTER)))
     r = compare(CHANGED.format(a=BEFORE, b=AFTER), obj(before=STR, after=STR, clear={"type": "STRING", "enum": ["yes", "no"]}, what=STR, title=STR), pics)
     return dict(lat=p["lat"], lon=p["lon"], what=r["what"], title=r["title"]) if r["clear"] == "yes" and r["title"] else None
 

@@ -449,8 +449,12 @@ First searches on the whole world table, December 29, 2026. The agent that built
 | New solar farms in Andalusia | Not looked at | 61 s |
 | Deforestation in the Amazon | 10 of 10 | 66 s |
 | Forest cleared for farming in Brazil | 10 of 10 | 126 s |
+| New neighborhoods built on desert in Egypt | 9 of 10 | 50 s |
+| Growing cities in India | About half | 135 s |
 
 The first Amazon search was mostly wrong. It looked for "a cleared forest field" and found old pasture turned into crops. When something is lost, the agent now has to say what was there in 2018.
+
+Growing cities is the weak one. The first India search found mostly warehouses and factories. The agent now looks for new neighborhoods of homes and lists those as wrong answers, but in India homes go up one by one at the edge of a town, and one example was not enough to learn from.
 
 Not built yet:
 
