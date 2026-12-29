@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { ask, find, flag, go, more, near, picture, saved, useAddress, useSearch, type Place, type Reply, type Saved, type Search } from './api'
 import type { Dot } from './MapView'
@@ -19,6 +19,7 @@ function Link({ to, ...rest }: { to: string; className?: string; children: React
   return (
     <a
       {...rest}
+      draggable={false}
       href={to || '?'}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return
@@ -225,19 +226,55 @@ function Working({ d }: { d: Search }) {
 const HIDDEN = 'not-a-match'
 const hidden = (): string[] => JSON.parse(localStorage.getItem(HIDDEN) ?? '[]')
 
-function Card({ d, p, n }: { d: Search; p: Place; n: number }) {
+/** 2018 left of the line, 2025 right of it. The line follows the mouse, or a finger moving sideways. */
+function Compare({ d, p, line }: { d: Search; p: Place; line: number }) {
+  const [moved, setMoved] = useState<number | null>(null)
+  const down = useRef<number | null>(null)
+  const dragged = useRef(false)
+  const x = moved ?? line
+  const move = (e: PointerEvent<HTMLElement>) => {
+    if (e.pointerType !== 'mouse' && down.current === null) return
+    if (down.current !== null && Math.abs(e.clientX - down.current) > 6) dragged.current = true
+    const box = e.currentTarget.getBoundingClientRect()
+    setMoved(Math.min(100, Math.max(0, ((e.clientX - box.left) / box.width) * 100)))
+  }
+  return (
+    <span
+      className="relative block touch-pan-y overflow-hidden rounded-xl select-none"
+      onPointerDown={(e) => {
+        down.current = e.clientX
+        dragged.current = false
+      }}
+      onPointerMove={move}
+      onPointerUp={() => (down.current = null)}
+      onPointerCancel={() => (down.current = null)}
+      onPointerLeave={(e) => {
+        down.current = null
+        if (e.pointerType === 'mouse') setMoved(null)
+      }}
+      onClickCapture={(e) => {
+        if (!dragged.current) return
+        e.preventDefault() // sliding is not opening
+        e.stopPropagation()
+      }}
+    >
+      <Picture src={picture(d.id, p.place, LAST)} alt={`${p.name} in ${LAST}`} />
+      <span className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }}>
+        <Picture src={picture(d.id, p.place, FIRST)} alt={`The same place in ${FIRST}`} />
+      </span>
+      {x > 0 && x < 100 && <span className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_4px_#000]" style={{ left: `${x}%` }} />}
+      {x > 25 && <span className="year bottom-2 left-2">{FIRST}</span>}
+      {x < 75 && <span className="year right-2 bottom-2">{LAST}</span>}
+    </span>
+  )
+}
+
+function Card({ d, p, n, line }: { d: Search; p: Place; n: number; line: number }) {
   return (
     <Link to={at(d.id, { p: p.place })} className="flex flex-col">
       <span className="relative">
-        <Picture src={picture(d.id, p.place, LAST)} alt={`${p.name} in ${LAST}`} className="rounded-xl" />
-        <span className="number absolute top-2 left-2">{n}</span>
-        {d.mode === 'changed' && (
-          <>
-            <Picture src={picture(d.id, p.place, FIRST)} alt={`The same place in ${FIRST}`} className="absolute! bottom-2 left-2 w-[60px] rounded-lg border-2 border-ink" />
-            <span className="year bottom-3 left-3">{FIRST}</span>
-            <span className="year right-2 bottom-2">{LAST}</span>
-          </>
-        )}
+        {d.mode === 'changed' ? <Compare key={line} d={d} p={p} line={line} /> : <Picture src={picture(d.id, p.place, LAST)} alt={p.name} className="rounded-xl" />}
+        <span className="number pointer-events-none absolute top-2 left-2">{n}</span>
       </span>
       <span className="mt-1.5 text-sm leading-snug font-semibold">{p.name}</span>
       <span className="text-xs leading-snug text-soft">{[where(p), warmth(p)].filter(Boolean).join(' · ')}</span>
@@ -248,6 +285,7 @@ function Card({ d, p, n }: { d: Search; p: Place; n: number }) {
 function Results({ d, set, map }: { d: Search; set: (d: Search) => void; map: boolean }) {
   const phone = useIsMobile()
   const [country, setCountry] = useState('')
+  const [line, setLine] = useState(50)
   const [error, setError] = useState('')
   const places = d.places.map((p, i) => ({ p, n: i + 1 })).filter(({ p }) => !hidden().includes(p.place))
   const countries = [...new Set(places.map(({ p }) => p.country))]
@@ -304,8 +342,20 @@ function Results({ d, set, map }: { d: Search; set: (d: Search) => void; map: bo
             <div className="flex flex-wrap items-start gap-6">
               {!(phone && map) && (
                 <div className="flex min-w-0 flex-[3_1_480px] flex-col gap-5">
-                  <div className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fill,minmax(160px,1fr))] md:gap-x-4 md:gap-y-5">
-                    {shown.map(({ p, n }) => <Card key={p.place} d={d} p={p} n={n} />)}
+                  {d.mode === 'changed' && (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                      <div className="flex w-full gap-1 rounded-[14px] bg-card p-1 md:w-72" role="group" aria-label="Which year to show">
+                        {([[100, String(FIRST)], [50, 'Both'], [0, String(LAST)]] as const).map(([x, text]) => (
+                          <button key={x} aria-pressed={x === line} onClick={() => setLine(x)} className={`h-11 flex-1 rounded-[10px] text-sm font-bold ${x === line ? 'bg-gold text-ink' : 'hover:bg-white/10'}`}>
+                            {text}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-[13px] text-soft">Slide across a picture to compare.</p>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] md:gap-x-4 md:gap-y-5">
+                    {shown.map(({ p, n }) => <Card key={p.place} d={d} p={p} n={n} line={line} />)}
                   </div>
                   {d.more && <button className="btn" onClick={showMore}>Show more</button>}
                   {error && <p role="alert" className="text-sm">{error}</p>}
