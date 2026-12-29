@@ -16,10 +16,9 @@ Question
 
 The app covers the whole world at launch. South America is loaded first, only as a check on accuracy before paying the time and money to load the rest. The build has six phases. Phases 1 and 2 test the parts that are still unproven, and each has a pass mark. If one fails, stop and talk to Pablo before building further.
 
-**For Pablo to confirm**
+**For Pablo to confirm:** hosting the change search service on Google Cloud Run. Only the new search runs there. The current app stays on its server.
 
-1. Hosting on Google Cloud Run. The current app stays where it is.
-2. A limit of $5 a day on new searches. Saved searches keep working after it is reached.
+**Agreed:** a limit of $5 a day on new searches, and one free new search per visitor before they need an account.
 
 **What a visitor sees**
 
@@ -86,8 +85,9 @@ The Spain scores look low because the solar map misses real farms. Both Lite mod
 | Years | 2018 and 2025 only | 2025 is the newest AlphaEarth year. Each pair of years needs its own table. |
 | Square size | 320 m | It matched 80 m once look-alikes were removed, with 16 times less data. |
 | What is stored | Every land square, plus a small copy with the 10% that changed most | The full table serves any search with a place in it, and reads only those countries. The small copy serves "anywhere in the world" searches, which would cost about $0.63 per round on the full table. |
-| Where it runs | A new Python service on Cloud Run, with Firestore for saved searches | Costs close to nothing when idle, needs no key file on the server, and does not touch the current app. |
+| Where it runs | Only the new change search: a Python service on Cloud Run, with Firestore for saved searches and accounts | Costs close to nothing when idle, needs no key file on the server, and does not touch the current app. |
 | Models | Gemini for the agent, Gemini 3.8 Flash for the checks | Flash passed the checking test. Flash-Lite did not. The comparison is above. |
+| Accounts | One new search without an account, then sign in with Google. Saved searches are open to everyone. | New searches cost money. Reading saved ones does not, and they are what people will share. |
 | Current app | Stays as it is | Change search is a new tab. The heatmaps and place search keep working. |
 
 ## Rules for whoever builds this
@@ -222,6 +222,7 @@ Pictures come from Sentinel-2 through the Microsoft Planetary Computer, using th
 A new "What changed" tab beside "Find places", opened by default once phase 6 is done. It follows the patterns in `NaturalSearch.tsx` and `SidePanel.tsx`.
 
 - **Start:** a text box, a few example questions, and saved searches.
+- **Sign in:** asked for only when someone starts a second new search. Keep what they typed, and run it as soon as they are signed in.
 - **Question back:** one line and 2 to 4 buttons, only when needed.
 - **Working:** live steps in plain words. "Found 5 solar farms to learn from", "Checked 40 places, 26 look right".
 - **Examples:** shown with their pictures and sources. The person can remove a wrong one. The search does not wait for this.
@@ -251,11 +252,11 @@ changes/{id}
 - **Same change, new area:** skip the web research. Start from the saved examples and checks.
 - **Matching:** give the agent the list of saved changes and let it pick one or none. That is enough for a few hundred. Use embeddings if the list outgrows it.
 - **Quality:** only save examples and results with a "yes" from the picture check. After 2 flags from different visitors, hide a result until it is checked again.
-- **Privacy:** save the cleaned-up title, never the raw question or who asked. Say on the page that searches are public.
+- **Privacy:** the public page shows the cleaned-up title, never the raw question or who asked. Say so before the first search. The link between an account and its searches is private and only feeds that person's "My searches" list.
 
 Before launch, run 10 to 15 searches ourselves so the home page is not empty and common questions are instant.
 
-## Phase 6: limits and launch
+## Phase 6: accounts, limits and launch
 
 Estimated cost of one new search, before web research:
 
@@ -267,21 +268,38 @@ Estimated cost of one new search, before web research:
 
 Most countries cost a few cents or less for the BigQuery part. Stopping early cuts both. Saved searches cost almost nothing. The first 1 TiB of BigQuery searching each month is free, which covers roughly 18 worldwide searches or many more in single countries. Web research adds Google Search queries, listed at 5,000 free a month and then $14 per 1,000.
 
-Anyone on the internet can start a search, so limits come before launch:
+### Accounts
 
-- A daily spending limit kept by the service in Firestore. Suggested: $5 a day, which is about 5 to 8 new searches at January prices and at most about $150 a month. When it is reached, saved searches still work and the page says so.
-- 2 new searches per visitor per day, and one at a time.
+Use Firebase Authentication with Google sign-in. There are no passwords to store. It is free up to 50,000 active users a month, and hidden visitor accounts count towards that.
+
+| Who | New searches | Saved searches |
+|---|---|---|
+| Visitor without an account | 1 in total | Open to all |
+| Signed-in user | Suggested: 3 a day | Open to all, plus "My searches" |
+
+- Give a visitor a hidden anonymous account when they start their first new search, not on every page view. When they sign in, link it so that search moves into their account.
+- A question that matches a saved search does not use up the free one. Neither does a search that fails.
+- Clearing cookies or using a private window gives a fresh visitor. Also limit new searches without an account to 3 a day per network address, so an office or school is not blocked after one. The daily spending limit covers the rest.
+- The service checks sign-in and limits itself. The page only shows them.
+- Store the account id, email and name, and nothing else. Add a short privacy page and a way to delete the account before launch.
+
+### Limits
+
+New searches cost money, so limits come before launch:
+
+- A daily spending limit kept by the service in Firestore. $5 a day, which is about 5 to 8 new searches at January prices and at most about $150 a month. When it is reached, saved searches still work and the page says so.
+- One running search at a time per person, on top of the account limits above.
 - A maximum number of bytes on every query, and a maximum number of Gemini calls per search.
 - A Google Cloud budget alert. It sends an email but does not stop spending, so it is only a backup.
 
 Launch steps, each needing Pablo's go-ahead: deploy the service, load the starter searches, deploy the page with the new tab hidden, test it live, then make it visible.
 
-**Done when:** a visitor can ask for a new change anywhere on land and get checked results without help, a repeat question loads in under 2 seconds, the spending limit has been seen to work, and the phase 2 accuracy marks still hold on the live service.
+**Done when:** a visitor can ask for a new change anywhere on land and get checked results without help, a repeat question loads in under 2 seconds, the free search, sign-in and spending limits have been seen to work, and the phase 2 accuracy marks still hold on the live service.
 
 ## Not in the first version
 
 - Other years, such as "since 2021".
-- Accounts, comments and alerts.
+- Comments and alerts.
 - Moving the current app off its server.
 
 ## Order of work
@@ -293,7 +311,7 @@ Launch steps, each needing Pablo's go-ahead: deploy the service, load the starte
 | 3. Service | Phase 2 passing | A search that works from the command line |
 | 4. Page | Phase 3 | A search that works in the browser |
 | 5. Knowledge base | Phase 3. Can run alongside phase 4. | Instant repeats and a home page |
-| 6. Limits and launch | All of the above | Live on similar.earth |
+| 6. Accounts, limits and launch | All of the above | Live on similar.earth |
 
 ## Sources
 
@@ -301,4 +319,4 @@ Launch steps, each needing Pablo's go-ahead: deploy the service, load the starte
 - Amazon Mining Watch, CC BY 4.0
 - [Global Renewables Watch](https://github.com/microsoft/global-renewables-watch), MIT
 - Copernicus Sentinel-2, through the Microsoft Planetary Computer
-- [Gemini pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing), [BigQuery pricing](https://cloud.google.com/bigquery/pricing), [Cloud Tasks limits](https://docs.cloud.google.com/tasks/docs/creating-http-target-tasks), [BigQuery operators](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/operators), read in December 2026
+- [Gemini pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing), [BigQuery pricing](https://cloud.google.com/bigquery/pricing), [Firebase pricing](https://firebase.google.com/pricing), [Cloud Tasks limits](https://docs.cloud.google.com/tasks/docs/creating-http-target-tasks), [BigQuery operators](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/operators), read in December 2026
