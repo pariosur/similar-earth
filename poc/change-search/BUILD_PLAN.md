@@ -393,7 +393,9 @@ Pictures come from Sentinel-2 through the Microsoft Planetary Computer, using th
 - It refuses a new search when it could pass the $5 a day. Saved searches keep working.
 - `test_service.py` checks these rules for free.
 
-Still to do: the "since" year filter, place names for results, asking which place is meant when a name fits several, the right season for pictures in the far south, and moving to Cloud Run, Cloud Tasks, Firestore and Cloud Storage. There is no sign-in, so it must not go online yet.
+Place names come from GeoNames (`change/names.py`). "Looks like" searches are saved too, so they have an address and a repeat is free.
+
+Still to do: the "since" year filter, asking which place is meant when a name fits several, the right season for pictures in the far south, and moving to Cloud Run, Cloud Tasks, Firestore and Cloud Storage. There is no sign-in, so it must not go online yet.
 
 ## Phase 4: the new design
 
@@ -424,6 +426,18 @@ What has changed since the mockup was drawn:
 | "Mining since 2019" on each result, and a chart of hectares per year | Removed. Those numbers came from the mining map. For other changes we cannot tell the year well enough: the best test was exactly right about 1 time in 3. In their place, the Place screen lets people step through one picture per year, 2018 to 2025, and see for themselves when it changed. Load these only when someone opens a place. |
 | Any "from" and "to" year | "From" is the approximate filter, and "to" is always 2025 |
 | Yearly pictures from EOX | Sentinel-2 pictures, because the EOX licence is non-commercial |
+
+### Built so far
+
+The new page is at `frontend/new.html`, with its code in `frontend/src/next/`. Today's page is untouched until the new one covers everything. To see it, run the service from phase 3 on port 8090, run `npx vite` in `frontend`, and open `http://localhost:3000/new.html`.
+
+Working: Ask, Results, Place with a picture for each year, the map, picking a place for "looks like", live steps, the question back, and the empty and failed messages.
+
+Not built yet:
+
+- "Find places that changed like this" from a picked place, and "More like this" on a change. The buttons are left out until the search can start from one place.
+- Sign in, the later start year, removing a wrong example, and link previews.
+- Old shared map links, and the featured maps as saved searches.
 
 Screens the mockup does not have yet. Draw them and show Pablo before building:
 

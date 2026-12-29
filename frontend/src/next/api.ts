@@ -1,0 +1,93 @@
+import { useEffect, useState, useSyncExternalStore } from 'react'
+
+export interface Place {
+  place: string
+  lat: number
+  lon: number
+  change: string
+  warmer: number | null
+  name: string
+  region: string
+  country: string
+}
+
+export interface Search {
+  id: string
+  mode: 'changed' | 'looks'
+  status: 'running' | 'done' | 'none' | 'failed'
+  step: string
+  title: string
+  since: number
+  note: string
+  examples: { name: string; lat: number; lon: number; source: string }[]
+  places: Place[]
+  more: boolean
+}
+
+export interface Saved {
+  id: string
+  mode: 'changed' | 'looks'
+  title: string
+  places: number
+  cover: string
+}
+
+/** The agent did not search. It asks something back, or says why it cannot. */
+export interface Reply {
+  status: 'ask' | 'refuse'
+  message: string
+  options: string[]
+}
+
+async function call<T>(path: string, body?: object): Promise<T> {
+  const r = await fetch(path, body && {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).catch(() => null)
+  if (r?.ok) return r.json()
+  const detail = r && (await r.json().catch(() => null))?.detail
+  throw new Error(typeof detail === 'string' ? detail : 'Something went wrong. Please try again.')
+}
+
+export const ask = (q: { question: string } | { lat: number; lon: number }) => call<Search | Reply>('/changes', q)
+export const saved = () => call<Saved[]>('/changes')
+export const more = (id: string) => call<Search>(`/changes/${id}/more`, {})
+export const flag = (id: string, place: string) => call(`/changes/${id}/flag`, { place })
+export const near = (lat: number, lon: number) => call<Pick<Place, 'name' | 'region' | 'country'>>(`/near?lat=${lat}&lon=${lon}`)
+export const find = (q: string) => call<{ lat?: number; lon?: number }>(`/find?q=${encodeURIComponent(q)}`)
+export const picture = (id: string, place: string, year: number) => `/changes/${id}/${place}/${year}.jpg`
+
+/** One search, asked for again every 2 seconds while it runs. */
+export function useSearch(id: string) {
+  const [d, set] = useState<Search | null>(null)
+  const [error, setError] = useState('')
+  const running = d?.status === 'running'
+  useEffect(() => {
+    let live = true
+    const get = () =>
+      call<Search>(`/changes/${id}`).then(
+        (x) => live && (set(x), setError('')),
+        (e: Error) => live && setError(e.message),
+      )
+    get()
+    const timer = running ? setInterval(get, 2000) : undefined
+    return () => {
+      live = false
+      clearInterval(timer)
+    }
+  }, [id, running])
+  return { d, error, set }
+}
+
+/** The address is the state, so every screen can be shared and the back button works. */
+const watch = (f: () => void) => {
+  addEventListener('popstate', f)
+  return () => removeEventListener('popstate', f)
+}
+export const useAddress = () => new URLSearchParams(useSyncExternalStore(watch, () => location.search))
+export function go(to: string) {
+  history.pushState(null, '', to)
+  dispatchEvent(new PopStateEvent('popstate'))
+  scrollTo(0, 0)
+}

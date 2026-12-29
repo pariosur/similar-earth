@@ -1,0 +1,521 @@
+import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useIsMobile } from '../hooks/useIsMobile'
+import { ask, find, flag, go, more, near, picture, saved, useAddress, useSearch, type Place, type Reply, type Saved, type Search } from './api'
+import type { Dot } from './MapView'
+
+const MapView = lazy(() => import('./MapView'))
+const FIRST = 2018
+const LAST = 2025
+const YEARS = Array.from({ length: LAST - FIRST + 1 }, (_, i) => FIRST + i)
+const KIND = { changed: 'Changed like', looks: 'Looks like' }
+
+const at = (s: string, more: Record<string, string> = {}) => '?' + new URLSearchParams({ s, ...more })
+const point = (p: { lat: number; lon: number }) =>
+  `${Math.abs(p.lat).toFixed(2)}°${p.lat < 0 ? 'S' : 'N'}, ${Math.abs(p.lon).toFixed(2)}°${p.lon < 0 ? 'W' : 'E'}`
+const where = (p: Pick<Place, 'name' | 'region' | 'country'>) => [p.region, p.country].filter((x) => x && x !== p.name).join(', ')
+const warmth = (p: Place) => (p.warmer == null ? '' : Math.abs(p.warmer) < 0.5 ? 'about as warm' : `${Math.abs(p.warmer).toFixed(1)} °C ${p.warmer < 0 ? 'colder' : 'warmer'}`)
+
+function Link({ to, ...rest }: { to: string; className?: string; children: ReactNode; 'aria-label'?: string }) {
+  return (
+    <a
+      {...rest}
+      href={to || '?'}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return
+        e.preventDefault()
+        go(to || location.pathname)
+      }}
+    />
+  )
+}
+
+const PATHS = {
+  back: 'M12 4l-6 6 6 6',
+  go: 'M4 10h12M11 5l5 5-5 5',
+  pin: 'M10 17s5.5-5 5.5-9.3a5.5 5.5 0 0 0-11 0C4.500 12 10 17 10 17zM10 9.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  map: 'M3 5.500l4.500-2 5 2 4.500-2v11l-4.500 2-5-2-4.500 2zM7.500 3.500v11M12.500 5.500v11',
+  grid: 'M3 3h5.500v5.500H3zM11.500 3H17v5.500h-5.500zM3 11.500h5.500V17H3zM11.500 11.500H17V17h-5.500z',
+  done: 'M4 10.500l4 4 8-9',
+}
+const Icon = ({ name }: { name: keyof typeof PATHS }) => (
+  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d={PATHS[name]} />
+  </svg>
+)
+
+const Logo = () => (
+  <Link to="" className="flex h-11 items-center gap-2 font-bold">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18">
+      <circle cx="9" cy="9" r="7" fill="none" stroke="#E3B448" strokeWidth="2" />
+      <circle cx="9" cy="9" r="2.500" fill="#E3B448" />
+    </svg>
+    Similar Earth
+  </Link>
+)
+
+const Credits = () => (
+  <footer className="mt-auto px-5 py-6 text-[13px] leading-relaxed text-soft md:px-8">
+    Built on AlphaEarth satellite embeddings by Google and Google DeepMind. Pictures: Copernicus Sentinel-2. Example places: ©{' '}
+    <a className="underline" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Place names: GeoNames. Temperatures:
+    Copernicus Climate Change Service, averages for 1991 to 2020.
+  </footer>
+)
+
+const Warning = () => (
+  <p className="text-[13px] leading-snug text-soft">
+    Found by AI from satellite data. Some results will be wrong. Nobody has checked these places on the ground.
+  </p>
+)
+
+/** A picture can take a few seconds the first time somebody asks for it. */
+function Picture({ src, alt, className = '' }: { src: string; alt: string; className?: string }) {
+  const [state, set] = useState({ src: '', ok: true })
+  const ready = state.src === src
+  return (
+    <span className={`relative block aspect-square overflow-hidden bg-card ${className}`}>
+      <img src={src} alt={alt} className="size-full object-cover" onLoad={() => set({ src, ok: true })} onError={() => set({ src, ok: false })} />
+      {!ready && <span className="absolute inset-0 animate-pulse bg-card" />}
+      {ready && !state.ok && <span className="absolute inset-0 flex items-center justify-center bg-card p-2 text-center text-xs text-soft">No clear picture</span>}
+    </span>
+  )
+}
+
+/** Sends a question and opens the search it leads to. */
+function useAsk() {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [reply, setReply] = useState<Reply | null>(null)
+  const send = async (q: Parameters<typeof ask>[0]) => {
+    setBusy(true)
+    setError('')
+    setReply(null)
+    try {
+      const r = await ask(q)
+      if ('id' in r) go(at(r.id))
+      else setReply(r)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+    setBusy(false)
+  }
+  return { busy, error, reply, send }
+}
+
+function Ask({ start }: { start: string }) {
+  const [text, setText] = useState(start)
+  const [list, setList] = useState<Saved[]>([])
+  const { busy, error, reply, send } = useAsk()
+  useEffect(() => {
+    document.title = 'Similar Earth'
+    saved().then(setList, () => {})
+  }, [])
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (text.trim().length > 2) send({ question: text })
+  }
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <header className="px-5 pt-4 md:px-8">
+        <Logo />
+      </header>
+      <main className="mx-auto w-full max-w-[820px] px-5 pt-9 pb-10 md:px-6 md:pt-14 md:text-center">
+        <h1 className="text-[30px] leading-[1.2] font-bold tracking-tight text-balance md:text-[46px] md:leading-[1.12]">
+          Find anywhere on Earth that looks like this, or changed like this.
+        </h1>
+        <p className="mt-3 mb-6 text-[15px] text-soft md:mt-4 md:mb-8 md:text-[17px]">Describe a place or a change. We work out which one you mean.</p>
+        <form onSubmit={submit} className="flex h-14 items-center gap-2 rounded-full border border-line bg-card pr-1.5 pl-5 focus-within:border-gold md:h-16">
+          <input
+            aria-label="Describe a place or a change"
+            placeholder="New solar farms in Chile"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={500}
+            className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-white/60 md:text-[17px]"
+          />
+          <button aria-label="Search" disabled={busy} className="flex size-11 flex-none items-center justify-center rounded-full bg-gold text-ink disabled:animate-pulse md:size-[52px]">
+            <Icon name="go" />
+          </button>
+        </form>
+        <div aria-live="polite" className="text-left">
+          {busy && <p className="mt-4 text-[15px] text-soft">Working out what you mean...</p>}
+          {error && <p className="mt-4 text-[15px]">{error}</p>}
+          {reply && (
+            <div className="mt-4 rounded-[14px] bg-card p-4">
+              <p className="font-semibold">{reply.message}</p>
+              {reply.options.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {reply.options.map((o) => (
+                    <button key={o} className="btn" onClick={() => send({ question: `${text} (${o})` })}>
+                      {o}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        <h2 className="mt-7 mb-3 text-left text-xs font-bold tracking-[0.08em] text-soft uppercase md:mt-12 md:mb-4">{list.length ? 'Already searched' : 'Or start here'}</h2>
+        <div className="grid gap-2.5 text-left md:grid-cols-3 md:gap-4">
+          {list.slice(0, 5).map((x) => (
+            <Link key={x.id} to={at(x.id)} className="flex items-center gap-3 overflow-hidden rounded-[14px] bg-card p-2.5 hover:bg-white/10 md:flex-col md:items-stretch md:gap-0 md:p-0">
+              <Picture src={picture(x.id, x.cover, LAST)} alt="" className="w-14 flex-none rounded-[10px] md:aspect-[16/10] md:w-full md:rounded-none" />
+              <span className="flex flex-col gap-1 md:p-4">
+                <span className="text-[15px] leading-snug font-semibold">{x.title}</span>
+                <span className="text-xs font-semibold text-gold">{KIND[x.mode]}</span>
+              </span>
+            </Link>
+          ))}
+          <Link to="?pick=1" className="btn h-14 hover:bg-white/10 md:h-full md:min-h-24">
+            <Icon name="pin" />
+            Pick a place on the map
+          </Link>
+        </div>
+      </main>
+      <Credits />
+    </div>
+  )
+}
+
+const Page = ({ title, back, children }: { title: string; back: string; children: ReactNode }) => (
+  <div className="flex min-h-dvh flex-col">
+    <header className="flex items-center gap-1 px-5 py-4 md:gap-8 md:border-b md:border-white/10 md:px-8">
+      <span className="hidden md:block">
+        <Logo />
+      </span>
+      <Link to={back} aria-label="Back" className="-ml-3 flex size-11 flex-none items-center justify-center md:hidden">
+        <Icon name="back" />
+      </Link>
+      <Link to={'?' + new URLSearchParams({ q: title })} aria-label={`Change the search: ${title}`} className="h-11 max-w-[620px] min-w-0 flex-1 truncate rounded-full border border-white/15 bg-card px-4 text-sm leading-[42px]">
+        {title}
+      </Link>
+    </header>
+    {children}
+    <Credits />
+  </div>
+)
+
+function Working({ d }: { d: Search }) {
+  const found = d.examples.length > 0
+  const row = (done: boolean, text: string) => (
+    <li className="flex items-center gap-2.5">
+      {done ? <span className="text-gold"><Icon name="done" /></span> : <span className="m-1 size-3 flex-none animate-pulse rounded-full bg-gold" />}
+      {text}
+    </li>
+  )
+  return (
+    <section aria-live="polite" className="flex flex-col gap-3 rounded-[14px] bg-card p-4">
+      <ol className="flex flex-col gap-2 text-[15px] font-semibold">
+        {row(found, found ? `Found ${d.examples.length} real examples to learn from` : 'Looking for real examples')}
+        {found && row(false, d.places.length ? `${d.step}, ${d.places.length} look right so far` : 'Searching for places that changed the same way')}
+      </ol>
+      {found && (
+        <ul className="flex gap-2 overflow-x-auto" aria-label="The examples">
+          {d.examples.slice(0, 12).map((e, i) => (
+            <li key={i} className="w-14 flex-none">
+              <Picture src={picture(d.id, `e${i}`, LAST)} alt={e.name || point(e)} className="rounded-lg" />
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-[13px] text-soft">New searches take 1 to 4 minutes. You can close this page and come back to the same link.</p>
+    </section>
+  )
+}
+
+const HIDDEN = 'not-a-match'
+const hidden = (): string[] => JSON.parse(localStorage.getItem(HIDDEN) ?? '[]')
+
+function Card({ d, p, n }: { d: Search; p: Place; n: number }) {
+  return (
+    <Link to={at(d.id, { p: p.place })} className="flex flex-col">
+      <span className="relative">
+        <Picture src={picture(d.id, p.place, LAST)} alt={`${p.name} in ${LAST}`} className="rounded-xl" />
+        <span className="number absolute top-2 left-2">{n}</span>
+        {d.mode === 'changed' && (
+          <>
+            <Picture src={picture(d.id, p.place, FIRST)} alt={`The same place in ${FIRST}`} className="absolute! bottom-2 left-2 w-[60px] rounded-lg border-2 border-ink" />
+            <span className="year bottom-3 left-3">{FIRST}</span>
+            <span className="year right-2 bottom-2">{LAST}</span>
+          </>
+        )}
+      </span>
+      <span className="mt-1.5 text-sm leading-snug font-semibold">{p.name}</span>
+      <span className="text-xs leading-snug text-soft">{[where(p), warmth(p)].filter(Boolean).join(' · ')}</span>
+    </Link>
+  )
+}
+
+function Results({ d, set, map }: { d: Search; set: (d: Search) => void; map: boolean }) {
+  const phone = useIsMobile()
+  const [country, setCountry] = useState('')
+  const [error, setError] = useState('')
+  const places = d.places.map((p, i) => ({ p, n: i + 1 })).filter(({ p }) => !hidden().includes(p.place))
+  const countries = [...new Set(places.map(({ p }) => p.country))]
+  const shown = places.filter(({ p }) => !country || p.country === country)
+  const example = d.examples[0]
+  const dots: Dot[] = shown.map(({ p, n }) => ({ lat: p.lat, lon: p.lon, number: n, label: `${n}. ${p.name}`, href: at(d.id, { p: p.place }) }))
+  if (d.mode === 'looks' && example) dots.push({ ...example, label: 'Your example' })
+  const showMap = shown.length > 0 && (!phone || map)
+  const showMore = () => more(d.id).then(set, (e: Error) => setError(e.message))
+  return (
+    <Page title={d.title} back="">
+      <main className="flex flex-col gap-3 px-5 md:gap-5 md:px-8 md:pt-5">
+        <h1 className="sr-only">{d.title}</h1>
+        <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-6">
+          <div className="flex items-center gap-3 rounded-[14px] bg-card p-2.5 md:min-w-[340px]">
+            {example && <Picture src={picture(d.id, 'e0', LAST)} alt="" className="w-12 flex-none rounded-[10px]" />}
+            <div className="min-w-0 flex-1">
+              <div className="tag">{KIND[d.mode]}</div>
+              <div className="text-sm leading-snug font-semibold">{d.mode === 'looks' ? example?.name : `${d.title}, ${FIRST} to ${LAST}`}</div>
+            </div>
+            <Link to={'?' + new URLSearchParams({ q: d.title })} className="flex h-11 items-center px-1 text-[13px] font-semibold underline">
+              Change
+            </Link>
+          </div>
+          {countries.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto md:flex-wrap" role="group" aria-label="Show one country">
+              {['', ...countries].map((c) => (
+                <button key={c} aria-pressed={c === country} onClick={() => setCountry(c)} className={`h-11 flex-none rounded-full border px-3.5 text-[13px] ${c === country ? 'border-gold bg-gold font-bold text-ink' : 'border-line font-semibold'}`}>
+                  {c || 'All'}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {d.status === 'running' && <Working d={d} />}
+        {(d.status === 'none' || d.status === 'failed' || (d.status === 'done' && !shown.length)) && (
+          <section className="rounded-[14px] bg-card p-4">
+            <h2 className="font-semibold">{d.status === 'failed' ? 'This search did not finish' : 'We found no places to show'}</h2>
+            <p className="mt-1 mb-4 text-[15px] text-soft">{d.note || 'Try a bigger area, or describe the change in other words.'}</p>
+            <Link to={'?' + new URLSearchParams({ q: d.title })} className="btn btn-gold md:w-60">
+              {d.status === 'failed' ? 'Try again' : 'Change the search'}
+            </Link>
+          </section>
+        )}
+        {shown.length > 0 && (
+          <>
+            <Warning />
+            {d.note && <p className="text-[13px] text-soft">{d.note}</p>}
+            {d.mode === 'changed' && d.since > FIRST && (
+              <p className="text-[13px] text-soft">
+                You asked for changes since {d.since}. We cannot filter by year yet, so some of these are older. Open a place to see it year by year.
+              </p>
+            )}
+            <div className="flex flex-wrap items-start gap-6">
+              {!(phone && map) && (
+                <div className="flex min-w-0 flex-[3_1_480px] flex-col gap-5">
+                  <div className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fill,minmax(160px,1fr))] md:gap-x-4 md:gap-y-5">
+                    {shown.map(({ p, n }) => <Card key={p.place} d={d} p={p} n={n} />)}
+                  </div>
+                  {d.more && <button className="btn" onClick={showMore}>Show more</button>}
+                  {error && <p role="alert" className="text-sm">{error}</p>}
+                </div>
+              )}
+              {showMap && (
+                <div className="-mx-5 h-[55vh] flex-[2_1_480px] overflow-hidden md:sticky md:top-5 md:mx-0 md:h-[min(70vh,620px)] md:min-w-0 md:rounded-2xl">
+                  <Suspense>
+                    <MapView dots={dots} />
+                  </Suspense>
+                </div>
+              )}
+            </div>
+            {phone && (
+              <Link to={at(d.id, map ? {} : { map: '1' })} className="btn">
+                <Icon name={map ? 'grid' : 'map'} />
+                {map ? 'Back to pictures' : 'Show all on the map'}
+              </Link>
+            )}
+          </>
+        )}
+      </main>
+    </Page>
+  )
+}
+
+function One({ d, p }: { d: Search; p: Place }) {
+  const phone = useIsMobile()
+  const [year, setYear] = useState(LAST)
+  const { busy, error, reply, send } = useAsk()
+  const open = d.places.filter((x) => x.place === p.place || !hidden().includes(x.place))
+  const i = open.indexOf(p)
+  const next = open[i + 1]
+  const looks = d.mode === 'looks'
+  const example = d.examples[0]
+  const reject = () => {
+    localStorage.setItem(HIDDEN, JSON.stringify([...hidden(), p.place]))
+    flag(d.id, p.place).catch(() => {})
+    go(next ? at(d.id, { p: next.place }) : at(d.id))
+  }
+  const title = (
+    <div>
+      <div className="text-[13px] font-semibold text-gold">Match {i + 1} of {open.length}</div>
+      <h1 className="text-xl leading-tight font-bold md:text-[30px]">{p.name}</h1>
+      <div className="mt-1 text-sm text-soft">{[where(p), warmth(p), point(p)].filter(Boolean).join(' · ')}</div>
+    </div>
+  )
+  const big = (place: string, y: number, label: string) => (
+    <div className="relative">
+      <Picture src={picture(d.id, place, y)} alt={label} className="rounded-[14px]" />
+      <span className="absolute top-3 left-3 rounded-md bg-ink/85 px-2.5 py-1 text-[13px] font-bold">{label}</span>
+    </div>
+  )
+  const pick = (y: number, text: string, big = false) => (
+    <button key={y} aria-pressed={y === year} aria-label={String(y)} onClick={() => setYear(y)} className={`h-11 flex-1 rounded-[10px] font-bold ${big ? 'text-[15px]' : 'text-xs'} ${y === year ? 'bg-gold text-ink' : 'hover:bg-white/10'}`}>
+      {text}
+    </button>
+  )
+  return (
+    <Page title={d.title} back={at(d.id)}>
+      <main className="flex flex-col gap-4 px-5 md:flex-row md:gap-8 md:px-8 md:pt-5">
+        <div className="flex min-w-0 flex-col gap-3 md:flex-[2] md:gap-4">
+          <span className="hidden md:block">
+            <Link to={at(d.id)} className="flex h-11 w-fit items-center gap-1.5 text-sm font-semibold">
+              <Icon name="back" />
+              All matches
+            </Link>
+          </span>
+          {phone && title}
+          <div className="grid gap-3 md:grid-cols-2">
+            {looks ? (
+              <>
+                {big('e0', LAST, `Your example: ${example.name}`)}
+                {big(p.place, LAST, `Match: ${p.name}`)}
+              </>
+            ) : (
+              <>
+                {!phone && big(p.place, FIRST, String(FIRST))}
+                {big(p.place, year, String(year))}
+              </>
+            )}
+          </div>
+          {!looks && (
+            <>
+              {phone && (
+                <div className="flex gap-1 rounded-[14px] bg-card p-1" role="group" aria-label="Before and after">
+                  {pick(FIRST, String(FIRST), true)}
+                  {pick(LAST, String(LAST), true)}
+                </div>
+              )}
+              <div className="rounded-[14px] bg-card p-3">
+                <h2 className="text-[13px] font-semibold">See when it changed, year by year</h2>
+                <div className="mt-2 flex gap-1">{YEARS.map((y) => pick(y, `'${y % 100}`))}</div>
+              </div>
+              <p className="text-[13px] text-soft">The yellow box is 320 m wide. That is the square that matched.</p>
+            </>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-col gap-4 md:flex-1 md:pt-[60px]">
+          {!phone && title}
+          {p.change && (
+            <div className="rounded-[14px] bg-card p-3 text-sm leading-snug">
+              <div className="tag mb-1">What the AI saw in {LAST}</div>
+              {p.change[0].toUpperCase() + p.change.slice(1)}
+            </div>
+          )}
+          {!looks && example && (
+            <div className="flex items-center gap-3 rounded-[14px] bg-card p-3">
+              {[FIRST, LAST].map((y) => <Picture key={y} src={picture(d.id, 'e0', y)} alt={`The example in ${y}`} className="w-14 flex-none rounded-lg" />)}
+              <div className="min-w-0">
+                <div className="tag">An example it learned from</div>
+                <div className="text-sm leading-snug font-semibold">{example.name || point(example)}</div>
+              </div>
+            </div>
+          )}
+          <Warning />
+          <div className="flex gap-2.5 md:flex-col">
+            {looks && (
+              <button className="btn btn-gold flex-[1.4] md:flex-none" disabled={busy} onClick={() => send({ lat: p.lat, lon: p.lon })}>
+                {busy ? 'Searching...' : 'More like this'}
+              </button>
+            )}
+            <button className="btn flex-1 md:flex-none" onClick={reject}>Not a match</button>
+          </div>
+          {(error || reply) && <p role="alert" className="text-sm">{error || reply?.message}</p>}
+          {next && (
+            <Link to={at(d.id, { p: next.place })} className="flex h-11 items-center justify-center text-sm font-semibold underline">
+              Next match
+            </Link>
+          )}
+        </div>
+      </main>
+    </Page>
+  )
+}
+
+function Found({ id, place, map }: { id: string; place: string | null; map: boolean }) {
+  const { d, error, set } = useSearch(id)
+  const title = d?.title
+  useEffect(() => {
+    if (title) document.title = `${title} | Similar Earth`
+  }, [title])
+  if (!d)
+    return (
+      <Page title="Search" back="">
+        <p className="px-5 text-soft md:px-8 md:pt-5">{error || 'Opening...'}</p>
+      </Page>
+    )
+  const p = d.places.find((x) => x.place === place)
+  return p ? <One key={p.place} d={d} p={p} /> : <Results d={d} set={set} map={map} />
+}
+
+function PickPlace() {
+  const [spot, setSpot] = useState<{ lat: number; lon: number } | null>(null)
+  const [name, setName] = useState('')
+  const [center, setCenter] = useState<{ lat: number; lon: number }>()
+  const [none, setNone] = useState(false)
+  const { busy, error, reply, send } = useAsk()
+  useEffect(() => {
+    if (!spot) return
+    let live = true
+    near(spot.lat, spot.lon).then((n) => live && setName([n.name, where(n)].filter(Boolean).join(', ')), () => {})
+    return () => {
+      live = false
+    }
+  }, [spot])
+  const search = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const r = await find(String(new FormData(e.currentTarget).get('town'))).catch(() => ({}) as { lat?: number; lon?: number })
+    setNone(r.lat == null)
+    if (r.lat != null && r.lon != null) setCenter({ lat: r.lat, lon: r.lon })
+  }
+  return (
+    <main className="flex h-dvh flex-col md:block">
+      <h1 className="sr-only">Pick a place on the map</h1>
+      <div className="relative min-h-0 flex-1 md:h-full">
+        <Suspense>
+          <MapView center={center} onCenter={(lat, lon) => setSpot({ lat, lon })} />
+        </Suspense>
+        <svg aria-hidden="true" width="44" height="56" viewBox="0 0 44 56" className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-full">
+          <path d="M22 54S40 36 40 21a18 18 0 0 0-36 0c0 15 18 33 18 33z" fill="#E3B448" stroke="#12121a" strokeWidth="3" />
+          <circle cx="22" cy="21" r="6.500" fill="#12121a" />
+        </svg>
+        <form onSubmit={search} className="absolute top-4 right-16 left-5 flex gap-2 md:left-8 md:w-[420px]">
+          <Link to="" aria-label="Back" className="flex size-11 flex-none items-center justify-center rounded-full bg-ink/90">
+            <Icon name="back" />
+          </Link>
+          <input name="town" aria-label="Search for a town" placeholder="Search for a town" onChange={() => setNone(false)} className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink/90 px-4 text-base placeholder:text-white/60" />
+        </form>
+      </div>
+      <div className="flex flex-col gap-3 bg-ink p-5 md:absolute md:top-20 md:left-8 md:w-[360px] md:rounded-[18px]">
+        <div aria-live="polite">
+          <div className="tag">Under the pin</div>
+          <div className="font-bold">{none ? 'No town by that name' : (spot && name) || 'Move the map to start'}</div>
+          {spot && <div className="text-xs text-soft">{point(spot)}</div>}
+        </div>
+        <p className="text-[13px] text-soft">Move the map until the pin sits on your example. Zoom in close for the best match.</p>
+        <button className="btn btn-gold" disabled={!spot || busy} onClick={() => spot && send(spot)}>
+          {busy ? 'Searching...' : 'Find places that look like this'}
+        </button>
+        {(error || reply) && <p role="alert" className="text-sm">{error || reply?.message}</p>}
+      </div>
+    </main>
+  )
+}
+
+export function App() {
+  const a = useAddress()
+  const s = a.get('s')
+  if (s) return <Found key={s} id={s} place={a.get('p')} map={a.has('map')} />
+  if (a.has('pick')) return <PickPlace />
+  return <Ask key={a.get('q')} start={a.get('q') ?? ''} />
+}

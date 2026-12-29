@@ -34,7 +34,8 @@ slow = V.agent.ThreadPoolExecutor(2)
 late = [slow.submit(V.time.sleep, 1), slow.submit(lambda: 5)]
 assert [j.result() for j in V.agent.done_by(late, .3)] == [5], "one stuck answer does not hold up the rest"
 V.agent.understand = lambda q, saved: dict(spec)
-V.agent.examples, V.S.search, V.pictures = examples, search, lambda *_: None
+V.agent.examples, V.S.search = examples, search
+V.names.near = lambda *_: dict(name="Near X", region="R", country="C")
 V.start = lambda name: V.work(name)  # at once, not in a thread
 ask, visitor = lambda: V.ask(V.Ask(question="secret words")), lambda ip: SimpleNamespace(client=SimpleNamespace(host=ip))
 
@@ -99,6 +100,16 @@ assert not V.one("gold-mine-pe")["more"], "nothing more to find"
 V.S.search = lambda *a, **k: 1 / 0
 spec.update(countries=["BO"])
 assert V.one(ask()["id"])["status"] == "failed"
+
+V.S.looks = lambda *a, n: [dict(row=i, col=0, lat=1.0, lon=1.0, score=1, warmer=1.5) for i in range(n)]
+d = V.ask(V.Ask(lat=1, lon=2))
+assert (d["mode"], len(d["places"]), d["more"], V.more(d["id"])["status"], len(V.one(d["id"])["places"])) == ("looks", 10, True, "done", 20)
+V.S.looks = None
+assert V.ask(V.Ask(lat=1, lon=2))["id"] == d["id"], "the same place again is free"
+V.judge.picture = lambda lon, lat, year, box: V.judge.Image.new("RGB", (8, 8))
+assert V.picture(d["id"], "3-0", 2020).media_type == V.picture(d["id"], "e0", 2025).media_type == "image/jpeg"
+assert all(refused(lambda: V.picture(d["id"], *a), 404) for a in (("99-0", 2020), ("e1", 2020), ("3-0", 2017)))
+assert refused(lambda: V.ask(V.Ask(question=" ")), 422)
 
 V.spend(1.5 - V.spend(0))
 spec.update(countries=["EC"])

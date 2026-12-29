@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --color-ink: #12121a;
+  --color-card: #1a1a25;
+  --color-gold: #e3b448;
+  --color-soft: rgba(255, 255, 255, 0.76);
+  --color-line: rgba(255, 255, 255, 0.22);
+}
+
+@layer base {
+  body { @apply bg-ink text-white; }
+  button, a, summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-gold); outline-offset: 2px; }
+}
+
+@layer components {
+  .btn { @apply flex items-center justify-center gap-2 h-12 px-4 rounded-[14px] border border-line text-[15px] font-semibold; }
+  .btn:disabled { @apply opacity-50; cursor: default; }
+  .btn-gold { @apply bg-gold text-ink border-gold font-bold; }
+  .tag { @apply text-[11px] font-bold tracking-[0.08em] uppercase text-gold; }
+  .year { @apply absolute rounded-md bg-ink/85 px-1.5 text-[11px] font-bold; }
+  .number { @apply flex items-center justify-center size-6 rounded-full bg-gold text-ink text-xs font-bold; }
+}

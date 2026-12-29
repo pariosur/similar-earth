@@ -3,16 +3,19 @@
     CHANGE_TABLE=change.south_america poc/change-search/.venv/bin/uvicorn --app-dir change service:app --port 8090
 
 POST /changes {"question": "..."}      a saved search, a question back, or a new search that has started
+POST /changes {"lat": 1, "lon": 2}     places that look like this one
 GET  /changes                          finished searches, for the home page
 GET  /changes/ID                       the step it is at and the places so far
+GET  /near?lat=1&lon=2, /find?q=Cusco  the town at a point, and the point of a town
 POST /changes/ID/more                  up to 20 places instead of 10
 POST /changes/ID/flag {"place": "..."} "this is not one"
-GET  /files/ID/PLACE_2018.jpg          pictures, 2018 and 2025
+GET  /changes/ID/PLACE/2018.jpg        a picture of one of its places, any year from 2018 to 2025. e0 is its first example
 
 ponytail: one process, searches saved as files in SAVED, work done in threads. On Cloud Run, load(), save() and the pictures
 move to Firestore and Cloud Storage, and start() makes a Cloud Task. There is no sign-in yet, so do not put it online.
 """
 import hashlib
+import io
 import json
 import os
 import re
@@ -22,13 +25,13 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.staticfiles import StaticFiles
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 import search as S  # first, so that search is the one in this folder
 import agent
 import judge
+import names
 
 SAVED = os.environ.get("CHANGE_SAVED", S.HERE + "/data/searches")
 TABLE = os.environ.get("CHANGE_TABLE", "change.world")
@@ -39,8 +42,7 @@ FIRST, MOST = 10, S.SHOWN  # places shown at first, and after asking for more
 FLAGS = 2  # different visitors before a place is hidden
 judge.MAX_DOLLARS = float("inf")  # that cap is per process. Here a search makes at most 120 checks and the day has a limit
 lock, jobs = threading.RLock(), ThreadPoolExecutor(2)
-PICTURES = SAVED + "/pictures"  # apart from the searches, because everything in here is public
-os.makedirs(PICTURES, exist_ok=True)
+os.makedirs(SAVED, exist_ok=True)
 
 
 def load(name):
@@ -99,22 +101,13 @@ def name_of(what, countries):
 def public(d):
     """What a visitor may see. Never the question as it was typed, or who asked."""
     out = {k: d[k] for k in ("id", "status", "step", "title", "what", "countries", "since", "note", "updated")}
+    out["mode"] = d.get("mode", "changed")
     out["examples"] = [{k: e[k] for k in ("name", "lat", "lon", "source")} for e in d["examples"]]
-    places = [{k: p[k] for k in ("place", "lat", "lon", "change")} for p in d["places"] if len(d["flags"].get(p["place"], [])) < FLAGS]
+    places = [dict({k: p.get(k) for k in ("place", "lat", "lon", "change", "warmer")}, **names.near(p["lat"], p["lon"], tuple(d["countries"])))
+              for p in d["places"] if len(d["flags"].get(p["place"], [])) < FLAGS]
     out["places"] = places[:d["want"]]
     out["more"] = d["status"] == "done" and d["want"] < MOST and len(places) >= FIRST  # fewer than 10 means it already looked everywhere it could
     return out
-
-
-def pictures(name, places):
-    def one(job):
-        p, year = job
-        f = f"{PICTURES}/{name}/{p['place']}_{year}.jpg"
-        if not os.path.exists(f):
-            judge.picture(p["lon"], p["lat"], year).convert("RGB").save(f, quality=88)
-    os.makedirs(f"{PICTURES}/{name}", exist_ok=True)
-    with ThreadPoolExecutor(8) as ex:
-        list(ex.map(one, [(p, y) for p in places for y in (agent.BEFORE, agent.AFTER)]))
 
 
 def borrowed(d):
@@ -153,8 +146,6 @@ def work(name):
         wide = not d["countries"] or len(d["countries"]) > 60  # reading the whole table would cost 63 cents a round
         yes, _ = S.search(d["what"], d["spec"]["lookalikes"], d["countries"], [np.array(e["vector"]) for e in use],
                           [(e["lon"], e["lat"]) for e in d["examples"]], table=TABLE + "_small" * wide, after=after, want=d["want"])
-        step("Saving pictures")
-        pictures(name, d["places"])
         step("Done", status="done")
     except Exception as e:
         print("search", name, "failed:", repr(e)[:500], flush=True)
@@ -179,34 +170,53 @@ async def begin(_):
 
 
 app = FastAPI(title="Similar Earth change search", lifespan=begin)
-app.mount("/files", StaticFiles(directory=PICTURES), name="files")
 
 
 class Ask(BaseModel):
-    question: str = Field(min_length=3, max_length=500)
+    question: str = Field("", max_length=500)
+    lat: float | None = Field(None, ge=-90, le=90)
+    lon: float | None = Field(None, ge=-180, le=180)
 
 
 class Flag(BaseModel):
     place: str = Field(max_length=30)
 
 
+def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=None):
+    """Saved like the others, so it has an address and the same question is free the next time."""
+    key = json.dumps([round(p["lat"], 3), round(p["lon"], 3), sorted(countries), sorted(without), climate, min_c, max_c])
+    name = "like-" + (re.sub(r"[^a-z0-9]+", "-", p["name"].lower()).strip("-")[:40] + "-" + hashlib.md5(key.encode()).hexdigest()[:8]).strip("-")
+    if load(name):
+        return public(load(name))
+    r = S.looks(p["lat"], p["lon"], countries, without, climate, min_c, max_c, n=MOST)
+    settle()
+    if r is None:
+        return dict(status="ask", message="That point is in open water. Which place on land did you mean?", options=[])
+    d = dict(id=name, mode="looks", status="done" if r else "none", step="Done", title=title, what="", countries=list(countries), since=agent.BEFORE,
+             note="" if r else "Nowhere fits all of that. Try fewer limits.", examples=[dict(name=p["name"], lat=p["lat"], lon=p["lon"], source="")],
+             places=[dict(place=f"{c['row']}-{c['col']}", lat=c["lat"], lon=c["lon"], change="", warmer=c["warmer"]) for c in r],
+             want=FIRST, flags={}, updated=time.time())
+    save(name, d)
+    return public(d)
+
+
 @app.post("/changes")
 def ask(q: Ask):
     if spend(0) >= DAY_LIMIT:
         raise HTTPException(429, "Today's limit for new searches is reached. Saved searches still work.")
-    spec = agent.understand(q.question, {d["what"] for d in everything() if d["status"] in ("running", "done")})
+    if q.lat is not None and q.lon is not None:
+        near = names.near(q.lat, q.lon)["name"]
+        return looks(dict(name=near, lat=q.lat, lon=q.lon), f"Places like the land {near[0].lower() + near[1:]}" if near.startswith("Near ") else f"Places like {near}")
+    if len(q.question.strip()) < 3:
+        raise HTTPException(422, "Please describe a place or a change.")
+    spec = agent.understand(q.question, {d["what"] for d in everything() if d["what"] and d["status"] in ("running", "done")})
     spend(spec["cost"])
     if spec["decision"] != "search":
         return dict(status=spec["decision"], message=spec["message"], options=spec["options"])
     if spec["mode"] == "looks":
         if not spec["place"]:
             return dict(status="ask", message="Which place should the results look like?", options=[])
-        p = spec["place"]
-        r = S.looks(p["lat"], p["lon"], spec["countries"], spec["without"], spec["climate"], spec["min_c"], spec["max_c"], n=S.SHOWN)
-        settle()
-        if r is None:
-            return dict(status="ask", message="That point is in open water. Which place on land did you mean?", options=[])
-        return dict(status="looks", title=spec["title"], like=p, places=r)
+        return looks(spec["place"], spec["title"], spec["countries"], spec["without"], spec["climate"], spec["min_c"], spec["max_c"])
     name = name_of(spec["what"], spec["countries"])
     with lock:
         d = load(name)
@@ -231,12 +241,42 @@ def find(name):
 @app.get("/changes")
 def saved():
     done = sorted((d for d in everything() if d["status"] == "done"), key=lambda d: -d["updated"])
-    return [dict(id=d["id"], title=d["title"], places=len(d["places"]), updated=d["updated"]) for d in done]
+    return [dict(id=d["id"], mode=d.get("mode", "changed"), title=d["title"], places=len(d["places"]), cover=d["places"][0]["place"], updated=d["updated"])
+            for d in done if d["places"]]
 
 
 @app.get("/changes/{name}")
 def one(name: str):
     return public(find(name))
+
+
+@app.get("/near")
+def near(lat: float, lon: float):
+    return names.near(round(lat, 3), round(lon, 3))
+
+
+@app.get("/find")
+def find_town(q: str):
+    return names.find(q[:100]) or {}
+
+
+@app.get("/changes/{name}/{place}/{year}.jpg")
+def picture(name: str, place: str, year: int):
+    """Only places in a saved search, so nobody can use this to fetch the whole planet. The first look at a year takes a few seconds."""
+    d = find(name)
+    p = next((p for p in d["places"] if p["place"] == place), None)
+    if re.fullmatch(r"e\d{1,2}", place) and int(place[1:]) < len(d["examples"]):
+        p = d["examples"][int(place[1:])]
+    if not p or not agent.BEFORE <= year <= agent.AFTER:
+        raise HTTPException(404, "No such picture.")
+    try:
+        im = judge.picture(p["lon"], p["lat"], year, box=d.get("mode") != "looks")
+    except Exception as e:
+        print("picture", name, place, year, "failed:", repr(e)[:200], flush=True)
+        raise HTTPException(503, "No clear picture right now.")
+    out = io.BytesIO()
+    im.convert("RGB").save(out, "JPEG", quality=88)
+    return Response(out.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
 
 
 @app.post("/changes/{name}/more")
@@ -246,7 +286,7 @@ def more(name: str):
         d = find(name)
         if not public(d)["more"]:
             return public(d)
-        go = len(d["places"]) < MOST
+        go = d.get("mode") != "looks" and len(d["places"]) < MOST
         if go and not room():
             raise HTTPException(429, "Today's limit for new searches is reached. Please try again tomorrow.")
         d.update(want=MOST, note="", **(dict(status="running", step="Looking for more") if go else {}))

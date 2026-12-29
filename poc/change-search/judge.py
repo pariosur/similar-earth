@@ -60,7 +60,7 @@ def window(href, lon, lat, size, band):
         return ds.read(band, window=Window(c - size // 2, r - size // 2, size, size), boundless=True, fill_value=0)
 
 
-def picture(lon, lat, year):
+def picture(lon, lat, year, box=True):
     f = f"{ROOT}{year}_{lon:.4f}_{lat:.4f}"
     if not os.path.exists(f + ".png"):
         items = fetch(PC + "stac/v1/search", {
@@ -77,10 +77,11 @@ def picture(lon, lat, year):
                 break
         a = window(best[1]["assets"]["visual"]["href"], lon, lat, WIDE, [1, 2, 3])
         json.dump(dict(id=best[1]["id"], bad=float(best[0])), open(f + ".json", "w"))
-        Image.fromarray(np.moveaxis(a, 0, -1)).save(f + ".part.png")
-        os.replace(f + ".part.png", f + ".png")
+        Image.fromarray(np.moveaxis(a, 0, -1)).save(part := f"{f}.{threading.get_ident()}.part.png")  # two can want the same picture at once
+        os.replace(part, f + ".png")
     im = Image.open(f + ".png").resize((768, 768), Image.LANCZOS)
-    ImageDraw.Draw(im).rectangle([336, 336, 432, 432], outline="yellow", width=2)  # 320 m
+    if box:
+        ImageDraw.Draw(im).rectangle([336, 336, 432, 432], outline="yellow", width=2)  # 320 m
     return im
 
 
