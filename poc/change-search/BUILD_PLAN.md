@@ -16,6 +16,33 @@ Question
 
 The app covers the whole world at launch. South America is loaded first, only as a check on accuracy before paying the time and money to load the rest. The build has six phases. Phases 1 and 2 test the parts that are still unproven, and each has a pass mark. If one fails, stop and talk to Pablo before building further.
 
+**For Pablo to confirm**
+
+1. Hosting on Google Cloud Run. The current app stays where it is.
+2. A limit of $5 a day on new searches. Saved searches keep working after it is reached.
+
+**What a visitor sees**
+
+| Time | New search: "new solar farms in Chile" |
+|---|---|
+| A few seconds | The agent says what it is looking for, or asks one question |
+| Up to 2 minutes | The example places appear as they pass the picture check |
+| About 30 seconds later | The first checked results |
+| 1 to 2 minutes more | The list improves until it holds up to 20 checked places |
+
+Someone who asks the same thing later sees the finished list at once. These times are estimates until phase 1 and phase 3 measure them.
+
+**What it costs**
+
+| | Cost | When you pay |
+|---|---|---|
+| Storing the world's change numbers | about $2.50 a month | Always |
+| A new search | about $0.30 to $0.65 now, $0.60 to $0.95 from January 1, 2027 | Only when someone runs one |
+| Opening a saved search | Close to nothing | |
+| Daily limit | $5 a day, so at most about $150 a month | Only if the limit is reached every day |
+
+Storage is cheap because we keep numbers, not pictures: 1.5 billion squares at 72 bytes each is about 110 GB. Pictures come from a free public archive when a search needs them, and only the ones used are saved.
+
 ## What the tests showed
 
 Everything below comes from two regions: Madre de Dios in Peru (gold mines) and central and southern Spain (solar farms). Squares are 320 m. Results closer than 5 km count as one place.
@@ -27,7 +54,7 @@ Everything below comes from two regions: Madre de Dios in Peru (gold mines) and 
 | Does learning from checked results fix it? | Yes. From 5 examples and 4 rounds of 20 checks, solar went from 17.5 to 28 of 50, and mines from 34 to 43. | `loop.py` |
 | Can an agent find its own examples? | Yes, for solar in Spain. It returned 25 places in 8 minutes: 21 are on the solar map and 3 more are clearly solar in the pictures. | `agent_case.py` |
 | Can Gemini do the checking? | Yes. It did as well as the map. Mines: 20 of 20 right in all 5 runs. Solar: about 18 of 20 after looking at the pictures. | `gemini_loop.py`, `judge.py` |
-| Is BigQuery fast enough? | Yes, once the numbers are packed 8 to a column. 155 million rows took 0.7 seconds. The first layout took 15 seconds. | `bq_speed.py` |
+| Is BigQuery fast enough? | Yes, once the numbers are packed 7 to a column. 155 million rows took 0.7 seconds. The first layout took 15 seconds. | `bq_speed.py` |
 
 ### Can a cheaper model do the checking?
 
@@ -41,7 +68,7 @@ Same places and pictures, graded against the maps. The mark was set first: withi
 
 The Spain scores look low because the solar map misses real farms. Both Lite models fail in Peru: they call forest clearings mines. In the full loop with 3.5 Flash-Lite, 4 of the 5 Peru starts still ended well, but one was led astray and ended with 8 of 20 right. Use Flash. As part of phase 1, try Lite again with the look-alikes named in the question ("a farm clearing is not a mine"). If cost becomes a problem later, test a decision model such as Jev, which answers yes or no without writing text.
 
-What these numbers do not cover:
+### What the tests do not cover
 
 - These tests compared 2018 with 2024, because the solar map stops in mid 2024. The app uses 2025. One earlier mining run with 2025, at 640 m, scored a little higher than 2024, but the full flow has not been run with 2025.
 - The agent in the test was Claude with web search and OpenStreetMap, not Gemini. Phase 1 repeats it with Gemini.
@@ -60,10 +87,8 @@ What these numbers do not cover:
 | Square size | 320 m | It matched 80 m once look-alikes were removed, with 16 times less data. |
 | What is stored | Every land square, plus a small copy with the 10% that changed most | The full table serves any search with a place in it, and reads only those countries. The small copy serves "anywhere in the world" searches, which would cost about $0.63 per round on the full table. |
 | Where it runs | A new Python service on Cloud Run, with Firestore for saved searches | Costs close to nothing when idle, needs no key file on the server, and does not touch the current app. |
-| Models | Gemini for the agent, Gemini 3.8 Flash for the checks | Flash passed the checking test. Flash-Lite did not, see below. |
+| Models | Gemini for the agent, Gemini 3.8 Flash for the checks | Flash passed the checking test. Flash-Lite did not. The comparison is above. |
 | Current app | Stays as it is | Change search is a new tab. The heatmaps and place search keep working. |
-
-Two of these are Pablo's to confirm: Cloud Run for hosting, and the daily spending limit in phase 6.
 
 ## Rules for whoever builds this
 
@@ -157,9 +182,9 @@ The weights come from `fit()` in `loop.py`: a linear rule between the good and t
 
 ### Then load the world
 
-Only after the check passes. The same script runs on about 34,000 files per year, roughly 2 to 4 hours at the same speed. Expect about 1.5 billion rows and 110 GB, which costs about $2 a month to store. Partition or cluster by country so a search in Spain reads only Spain.
+Only after the check passes. The same script runs on about 34,000 files per year, roughly 2 to 4 hours at the same speed. Expect about 1.5 billion rows and 110 GB, which costs about $2.50 a month to store at $0.023 per GiB, and about a third less for tables left unchanged for 90 days. Cluster by country so a search in Spain reads only Spain.
 
-Also build the small copy with the 10% that changed most, for searches with no place in them. In testing that cut dropped about 1 in 10 mine squares and 1 in 4 solar farm squares, so the page should suggest narrowing to a country for a fuller list.
+Also build the small copy with the 10% that changed most, for searches with no place in them. Take the 10% within each country, not across the world. Otherwise places that change every year, such as cropland, could crowd out the rest. In testing that cut dropped about 1 in 10 mine squares and 1 in 4 solar farm squares, so the page should suggest narrowing to a country for a fuller list.
 
 Check solar farms again in three places unlike the ones tested, such as India, the United States and Egypt, with the same pass mark.
 
@@ -240,11 +265,11 @@ Estimated cost of one new search, before web research:
 | About 100 Gemini Flash checks | $0.29 | $0.57 |
 | **Total** | **about $0.30 to $0.65** | **about $0.60 to $0.95** |
 
-Most countries cost a few cents or less for the BigQuery part. Stopping early cuts both. Saved searches cost almost nothing. Web research adds Google Search queries, listed at 5,000 free a month and then $14 per 1,000.
+Most countries cost a few cents or less for the BigQuery part. Stopping early cuts both. Saved searches cost almost nothing. The first 1 TiB of BigQuery searching each month is free, which covers roughly 18 worldwide searches or many more in single countries. Web research adds Google Search queries, listed at 5,000 free a month and then $14 per 1,000.
 
 Anyone on the internet can start a search, so limits come before launch:
 
-- A daily spending limit kept by the service in Firestore. Suggested: $5 a day, which is about 5 new searches and at most $150 a month. When it is reached, saved searches still work and the page says so.
+- A daily spending limit kept by the service in Firestore. Suggested: $5 a day, which is about 5 to 8 new searches at January prices and at most about $150 a month. When it is reached, saved searches still work and the page says so.
 - 2 new searches per visitor per day, and one at a time.
 - A maximum number of bytes on every query, and a maximum number of Gemini calls per search.
 - A Google Cloud budget alert. It sends an email but does not stop spending, so it is only a backup.
@@ -276,4 +301,4 @@ Launch steps, each needing Pablo's go-ahead: deploy the service, load the starte
 - Amazon Mining Watch, CC BY 4.0
 - [Global Renewables Watch](https://github.com/microsoft/global-renewables-watch), MIT
 - Copernicus Sentinel-2, through the Microsoft Planetary Computer
-- [Gemini pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing), [Cloud Tasks limits](https://docs.cloud.google.com/tasks/docs/creating-http-target-tasks), [BigQuery operators](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/operators), read in December 2026
+- [Gemini pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing), [BigQuery pricing](https://cloud.google.com/bigquery/pricing), [Cloud Tasks limits](https://docs.cloud.google.com/tasks/docs/creating-http-target-tasks), [BigQuery operators](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/operators), read in December 2026
