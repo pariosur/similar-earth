@@ -1,0 +1,260 @@
+# Change search: build plan
+
+## In short
+
+A person types a change, such as "new gold mines in Peru". The app shows about 20 places where that happened between 2018 and 2024, each with a before and after picture.
+
+```text
+Question
+  → Agent works out what and where. It asks one question only if it must.
+  → Saved before? Show the saved results.
+  → Agent finds about 5 real examples on the web, and each one is checked in pictures
+  → BigQuery finds places whose AlphaEarth numbers changed the same way
+  → Gemini checks 20 places. Yes and no answers improve the search. Up to 4 rounds.
+  → 20 checked places, saved for the next person
+```
+
+The first version covers South America. The build has six phases. Phases 1 and 2 test the parts that are still unproven, and each has a pass mark. If one fails, stop and talk to Pablo before building further.
+
+## What the tests showed
+
+Everything below comes from two regions: Madre de Dios in Peru (gold mines) and central and southern Spain (solar farms). Squares are 320 m. Results closer than 5 km count as one place.
+
+| Question | Answer | Script |
+|---|---|---|
+| Is one example enough? | No. At 320 m one example gives about 6 or 7 right in the first 10, and it varies a lot with the example. | `search.py` |
+| Does the recipe tuned on mines work for solar? | Not alone. 18 of 50 right, and the pass mark was 35. | `second_case.py` |
+| Does learning from checked results fix it? | Yes. From 5 examples and 4 rounds of 20 checks, solar went from 17.5 to 28 of 50, and mines from 34 to 43. | `loop.py` |
+| Can an agent find its own examples? | Yes, for solar in Spain. It returned 25 places in 8 minutes: 21 are on the solar map and 3 more are clearly solar in the pictures. | `agent_case.py` |
+| Can Gemini do the checking? | Yes. It did as well as the map. Mines: 20 of 20 right in all 5 runs. Solar: about 18 of 20 after looking at the pictures. | `gemini_loop.py`, `judge.py` |
+| Is BigQuery fast enough? | Yes, once the numbers are packed 8 to a column. 155 million rows took 0.7 seconds. The first layout took 15 seconds. | `bq_speed.py` |
+
+What these numbers do not cover:
+
+- The agent in the test was Claude with web search and OpenStreetMap, not Gemini. Phase 1 repeats it with Gemini.
+- The agent was only tried on solar farms. The Peru runs started from the mining map.
+- The learning rounds ran in one half of a region and were graded in the other half. The app searches and learns in the same area.
+- The solar results were checked by eye by the same agent that ran the test, and it knew what the map said. Phase 2 uses a blind check.
+- BigQuery ran on made-up numbers.
+- Gemini said "solar farm" at 46 places the map does not have. Most look right. Some are wrong, including a quarry and some greenhouses.
+
+## Decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| First area | South America | It holds the mining case, it has a mining map and a solar map to grade against, and it is small enough to store in full. |
+| Years | 2018 and 2024 only | Each pair of years needs its own table. |
+| Square size | 320 m | It matched 80 m once look-alikes were removed, with 16 times less data. |
+| What is stored | Every land square | About 174 million rows. Nothing subtle is dropped. The "10% that changed most" cut is only needed for a world table. |
+| Where it runs | A new Python service on Cloud Run, with Firestore for saved searches | Costs close to nothing when idle, needs no key file on the server, and does not touch the current app. |
+| Models | Gemini for the agent and the checks | It passed the checking test, and it fits the Google story. |
+| Current app | Stays as it is | Change search is a new tab. The heatmaps and place search keep working. |
+
+Two of these are Pablo's to confirm: Cloud Run for hosting, and the daily spending limit in phase 6.
+
+## Rules for whoever builds this
+
+- Work on a branch. Do not push, deploy or touch the production server without asking.
+- `README.md` has an uncommitted change and `scripts/SEARCH_DATA.md` is untracked. Leave both alone and stage files by explicit path.
+- Commits use an imperative subject and are authored by Pablo alone, with no AI attribution. The repo is public, so keep out keys, server addresses and personal details.
+- Google Cloud project: `tierra-ai`. Use `gcloud auth application-default login` locally and the service's own identity on Cloud Run. Never create a key file.
+- Ask before any step expected to cost more than $10. Put a byte limit on every BigQuery query and a dollar limit in every script that calls Gemini.
+- Fix the pass marks before running a test, and do not tune after seeing results. If a mark has to change, record it.
+- Keep it small. Reuse the scripts in this folder. Leave one runnable check behind for each piece of logic.
+
+## Phase 1: can Gemini find the examples?
+
+This is the biggest open risk, and it is cheap to test. It needs no new infrastructure.
+
+Build `change/agent.py`, which takes a question and returns:
+
+```json
+{"what": "a solar farm", "title": "New solar farms", "area": ["Chile"], "ask": null,
+ "examples": [{"name": "", "lat": 0, "lon": 0, "built": "2021", "source": "https://..."}],
+ "lookalikes": [{"name": "", "what": "reservoir", "lat": 0, "lon": 0, "source": "https://..."}]}
+```
+
+How it finds places:
+
+1. Google Search grounding for names and dates.
+2. OpenStreetMap for exact coordinates. In the Spain test, news and company pages gave dates but only named the town. OpenStreetMap gave every usable solar coordinate.
+3. `judge.py` checks every candidate in the 2018 and 2024 pictures. Only a "yes" becomes an example.
+4. Stop at 5 checked examples, or after 2 minutes.
+
+Whether search grounding can be combined with custom tools or a fixed answer format in one Gemini call is unchecked. If it cannot, make two calls: one to search, one to shape the answer.
+
+When to ask the person a question: only when different answers would lead to different searches. One question at most, with 2 to 4 options to click. If there is a sensible default, use it and say so.
+
+| Question | What the agent does |
+|---|---|
+| New gold mines in Peru | Searches |
+| New gold mines | Searches all loaded areas and says so |
+| New mines | Asks whether they mean gold mines or any mine |
+| New coffee shops | Explains that they are too small to see |
+| New solar farms in France | Explains that only South America is loaded |
+
+Test it on three questions: new solar farms in Spain, new gold mines in Peru, and new reservoirs in Brazil. The agent never sees the grading maps. Grade the first two with the maps plus pictures, and the third with pictures.
+
+**Pass:** for each question, at least 5 examples survive the picture check, at least 8 in 10 of those are right, and it takes under 2 minutes.
+
+**If it fails:** try a stronger Gemini model. If that fails too, start each common change from a prepared list of examples, and use the web only for the rest.
+
+## Phase 2: load South America and check accuracy
+
+### Load
+
+Build `change/load.py` from `prep.py`.
+
+- About 3,650 AlphaEarth files per year cover the continent, across 16 map zones. Read the 320 m overview of each file for 2018 and 2024. Each read is about 4 MB. At the speed seen in the Spain download this takes roughly 15 to 30 minutes.
+- Keep a square only if its centre lies inside its own 6-degree zone, so that overlapping zones do not store it twice. Drop squares that are masked in either year or that are not land.
+- For each square: convert both years, scale each to unit length, subtract 2018 from 2024, and store the 64 differences as 8-bit values. Use one step size for every number, taken from the 99.99th percentile, and save it beside the table. Testing showed no loss from this.
+
+| Column | Type | Use |
+|---|---|---|
+| `id` | INT64 | Zone, row and column. Latitude and longitude come from it. |
+| `country` | INT64 | From Natural Earth, as in `scripts/build_search_metadata.py`. The table is clustered on it. |
+| `block` | INT64 | The 5 km block the square falls in |
+| `c0` to `c7` | INT64 | 8 numbers in each, one byte per number, stored as value + 128 |
+
+Expected size: 12.5 GB for `id` and the numbers, a little more with the other two columns. Storage is well under $1 a month.
+
+### Search
+
+The score is a weighted sum written as plain arithmetic, which is what made it fast:
+
+```sql
+select block, array_agg(struct(id, score, c0, c1, c2, c3, c4, c5, c6, c7) order by score desc limit 1)[offset(0)].*
+from (select *, (((c0 >> 0) & 255) - 128) * w0 + (((c0 >> 8) & 255) - 128) * w1 + ... as score
+      from change.south_america where country in (...))
+group by block
+```
+
+Take the best 1,000 blocks, then pick places more than 5 km apart in Python. The speed test used a plain `order by score limit 200` and 7 numbers per column, so time this version again. Grouping by block matters because one large mine covers thousands of squares.
+
+The weights come from `fit()` in `loop.py`: a linear rule between the good and the bad examples. The rule starts from the 5 examples and 20 random squares drawn from the 10% that changed most.
+
+### Check
+
+1. **Same answers.** Run a fixed rule over Madre de Dios in BigQuery and locally. At least 48 of the top 50 must match.
+2. **Speed.** A whole-continent search finishes in under 3 seconds.
+3. **Accuracy.** Run the full flow for new gold mines in the Amazon basin, new solar farms in South America, and new reservoirs in Brazil. Use 5 starts each, with examples from a different country than the one searched in at least 2 of the 5. Grade the top 20 with the maps where they exist, and with a blind picture check: mix the results with the same number of random changed places and judge them without knowing which is which.
+
+**Pass:** at least 16 of 20 right in 4 of the 5 starts, for each of the three changes.
+
+**If examples from another country do much worse:** keep the search, but have the agent prefer examples from the area being searched.
+
+Grading maps: Amazon Mining Watch covers the Amazon basin only. Global Renewables Watch covers solar worldwide to mid 2024. Both miss real sites, so check the "wrong" ones by eye.
+
+## Phase 3: the service
+
+A small FastAPI service in `change/`, on Cloud Run, scaling to zero.
+
+| Call | What it does |
+|---|---|
+| `POST /changes` | Takes a question. Returns a saved search, a question back, or a new search id. |
+| `GET /changes/{id}` | Current step, examples, results so far. The page asks every 2 seconds. |
+| `GET /changes` | Saved searches for the home page |
+| `POST /changes/{id}/flag` | "This isn't a mine" |
+| `GET /pictures/{id}/{year}` | A before or after picture, from Cloud Storage |
+
+A search takes minutes, so it runs as a Cloud Task. Tasks can run for up to 30 minutes, and progress is written to Firestore after each step. A closed browser tab does not lose the search. A task can be retried, so every step must check what is already saved before it spends money.
+
+The learning rounds, from `gemini_loop.py`:
+
+1. Score, take the best 20 places not yet checked, and send them to Gemini in parallel.
+2. "Yes" places join the good examples, "no" places join the bad ones, and "unsure" places are left out.
+3. Fit again. Stop after 4 rounds, or earlier when 18 of 20 in a round are "yes".
+4. The final list is the best 20 places with a "yes". If there are fewer, show fewer.
+
+Expected time for the rounds: 1 to 2 minutes. Fetching two new pictures took about 8 seconds and a Gemini answer about 4 seconds. The slowest round in the test took 28 seconds, with several searches running at once.
+
+Show the first round's "yes" places straight away and let the list improve while the person looks around.
+
+Pictures come from Sentinel-2 through the Microsoft Planetary Computer, using the clearest May to September scene of each year. For South America, check that this season works outside the Amazon, since it was chosen for Peru and Spain. Show "Contains modified Copernicus Sentinel data 2018 and 2024" with every picture. Do not use the EOX pictures from the first report, because their licence is non-commercial.
+
+## Phase 4: the page
+
+A new "What changed" tab beside "Find places", opened by default once phase 6 is done. It follows the patterns in `NaturalSearch.tsx` and `SidePanel.tsx`.
+
+- **Start:** a text box, a few example questions, and saved searches.
+- **Question back:** one line and 2 to 4 buttons, only when needed.
+- **Working:** live steps in plain words. "Found 5 solar farms to learn from", "Checked 40 places, 26 look right".
+- **Examples:** shown with their pictures and sources. The person can remove a wrong one. The search does not wait for this.
+- **Results:** up to 20 cards, each with a before and after slider, the place name, one line from Gemini about what changed, and a "Not a solar farm" button. Each card is a pin on the map.
+- **Empty or failed:** say what happened and what to try. "We found 6 places in Uruguay. Search all of South America?"
+
+Always say that results come from satellite data and an AI check, and that they are not confirmed on the ground. This matters most for gold mining, where a wrong label could accuse someone.
+
+It must work on a phone, by keyboard and with a screen reader. The slider needs a plain "2018 / 2024" switch as well.
+
+## Phase 5: the knowledge base
+
+Every finished search is saved and helps the next one.
+
+```text
+changes/{id}
+  what, title, area          "a solar farm", "New solar farms in Chile", ["Chile"]
+  status, step, updated
+  examples[]                 place, pictures, source, checked
+  checks[]                   place, yes / no / unsure, what changed
+  rule                       the 64 weights
+  results[]                  the final places
+  views, flags
+```
+
+- **Same change, same area:** show the saved results at once.
+- **Same change, new area:** skip the web research. Start from the saved examples and checks.
+- **Matching:** give the agent the list of saved changes and let it pick one or none. That is enough for a few hundred. Use embeddings if the list outgrows it.
+- **Quality:** only save examples and results with a "yes" from the picture check. After 2 flags from different visitors, hide a result until it is checked again.
+- **Privacy:** save the cleaned-up title, never the raw question or who asked. Say on the page that searches are public.
+
+Before launch, run 10 to 15 searches ourselves so the home page is not empty and common questions are instant.
+
+## Phase 6: limits and launch
+
+Estimated cost of one new search, before web research:
+
+| Part | Now | From January 1, 2027 |
+|---|---|---|
+| 5 BigQuery searches over all of South America | $0.36 | $0.36 |
+| About 100 Gemini checks | $0.29 | $0.57 |
+| **Total** | **about $0.65** | **about $0.95** |
+
+Searching one country cuts the BigQuery part sharply. Stopping early cuts both. Saved searches cost almost nothing. Web research adds Google Search queries, listed at 5,000 free a month and then $14 per 1,000.
+
+Anyone on the internet can start a search, so limits come before launch:
+
+- A daily spending limit kept by the service in Firestore. Suggested: $5 a day, which is about 5 new searches and at most $150 a month. When it is reached, saved searches still work and the page says so.
+- 2 new searches per visitor per day, and one at a time.
+- A maximum number of bytes on every query, and a maximum number of Gemini calls per search.
+- A Google Cloud budget alert. It sends an email but does not stop spending, so it is only a backup.
+
+Launch steps, each needing Pablo's go-ahead: deploy the service, load the starter searches, deploy the page with the new tab hidden, test it live, then make it visible.
+
+**Done when:** a visitor can ask for a new change in South America and get checked results without help, a repeat question loads in under 2 seconds, the spending limit has been seen to work, and the phase 2 accuracy marks still hold on the live service.
+
+## Not in the first version
+
+- The rest of the world. The next step would be about 34,000 files a year and a table of the 10% of squares that changed most. In testing that cut dropped about 1 in 10 mine squares and 1 in 4 solar farm squares.
+- Other years, such as "since 2021".
+- Accounts, comments and alerts.
+- Moving the current app off its server.
+
+## Order of work
+
+| Phase | Depends on | Result |
+|---|---|---|
+| 1. Agent test | Nothing | Pass or fail on the biggest risk |
+| 2. Load and accuracy | Phase 1 passing | Real numbers for a whole continent |
+| 3. Service | Phase 2 passing | A search that works from the command line |
+| 4. Page | Phase 3 | A search that works in the browser |
+| 5. Knowledge base | Phase 3. Can run alongside phase 4. | Instant repeats and a home page |
+| 6. Limits and launch | All of the above | Live on similar.earth |
+
+## Sources
+
+- AlphaEarth Foundations Satellite Embedding, Google and Google DeepMind, CC BY 4.0
+- Amazon Mining Watch, CC BY 4.0
+- [Global Renewables Watch](https://github.com/microsoft/global-renewables-watch), MIT
+- Copernicus Sentinel-2, through the Microsoft Planetary Computer
+- [Gemini pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing), [Cloud Tasks limits](https://docs.cloud.google.com/tasks/docs/creating-http-target-tasks), [BigQuery operators](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/operators), read in December 2026
