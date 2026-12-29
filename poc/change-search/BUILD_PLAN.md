@@ -338,6 +338,12 @@ The three weak starts found few reservoirs at all: 1 to 7 of each 20 places chec
 
 This cost about $3: $2.89 for 717 picture checks, and about 11 cents in BigQuery.
 
+### With local examples, December 29, 2026: 19 of 20
+
+One more search in the same four countries, this time the way the product works: the agent found its own examples there. It found 8 in 64 s. The search then took 49 s and 40 picture checks, and 19 of the 20 places shown were right in the blind check. None of the 20 random places was called right. The one mistake is a mine waste pond. It cost about 16 cents in Gemini checks.
+
+This is one search, not five, so it does not replace the failed mark above. What it settles: the agent must look for examples inside the area asked about, and use faraway ones only when it finds too few. When it has to, the page should say the results are less certain. Reservoirs stay off the home page suggestions for now.
+
 ## Phase 3: the service
 
 A small FastAPI service in `change/`, on Cloud Run, scaling to zero.

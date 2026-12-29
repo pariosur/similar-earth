@@ -1,6 +1,6 @@
 """Run the whole search for three changes in South America, 5 starts each, and save what it would show.
 
-Usage: test_accuracy.py run gold|solar|reservoir|reservoir_rest|reservoir_asia
+Usage: test_accuracy.py run gold|solar|reservoir|reservoir_rest|reservoir_asia|reservoir_local
        test_accuracy.py sheets KIND    pictures to grade blind: the results mixed with as many random changed places
        test_accuracy.py grade KIND 3,7,12    numbers that are right, all others wrong. Prints the score of each start
 The examples come from agent.py runs saved in poc/change-search/data/out. At least two starts use another continent.
@@ -25,9 +25,11 @@ CASES = {
 }
 CASES["reservoir_rest"] = ("a reservoir", [a for a in AREA if a != "BR"], CASES["reservoir"][2])  # nothing was tuned on this area
 CASES["reservoir_asia"] = ("a reservoir", ["TH", "VN", "LA", "KH"], CASES["reservoir"][2])  # chosen before the naming check had been tried there
-TABLE = {"reservoir_asia": "change.southeast_asia"}
+CASES["reservoir_local"] = ("a reservoir", CASES["reservoir_asia"][1], ["reservoirs-in-southeast-asia"])  # examples from the area searched, as in real use
+TABLE = dict.fromkeys(["reservoir_asia", "reservoir_local"], "change.southeast_asia")
 ASKED = {"gold": "new gold mines in South America", "solar": "new solar farms in South America", "reservoir": "new reservoirs in Brazil",
          "reservoir_rest": "new reservoirs in South America", "reservoir_asia": "new reservoirs in Thailand, Vietnam, Laos and Cambodia"}
+ASKED["reservoir_local"] = ASKED["reservoir_asia"]
 
 
 def one(kind, start, lookalikes, log):
