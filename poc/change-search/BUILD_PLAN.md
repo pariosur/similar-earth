@@ -415,7 +415,7 @@ It uses Similar Earth's own look: Plus Jakarta Sans, gold `#E3B448` on dark `#12
 |---|---|
 | Ask | One box, a few example questions, saved searches, and "Pick a place on the map" |
 | Results | What the agent understood, with a "Change" link. Buttons to show one country at a time. Then the numbered picture grid, each one split into 2018 and 2025 with a line that slides, and a switch that flips all of them at once. On desktop a map with matching numbers sits beside it. On a phone the map is one tap away. |
-| Place | One result up close with a 2018 / 2025 switch, your example beside it, "More like this", "Not a match" and "Next match" |
+| Place | One result up close with the same sliding line, and a button for each year to compare with 2018, your example beside it, "More like this", "Not a match" and "Next match" |
 | Pick a place | Move the map under a fixed pin, then choose "changed like this" or "looks like this" |
 
 What has changed since the mockup was drawn:

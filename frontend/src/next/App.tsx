@@ -6,7 +6,7 @@ import type { Dot } from './MapView'
 const MapView = lazy(() => import('./MapView'))
 const FIRST = 2018
 const LAST = 2025
-const YEARS = Array.from({ length: LAST - FIRST + 1 }, (_, i) => FIRST + i)
+const YEARS = Array.from({ length: LAST - FIRST }, (_, i) => FIRST + 1 + i)
 const KIND = { changed: 'Changed like', looks: 'Looks like' }
 
 const at = (s: string, more: Record<string, string> = {}) => '?' + new URLSearchParams({ s, ...more })
@@ -226,17 +226,32 @@ function Working({ d }: { d: Search }) {
 const HIDDEN = 'not-a-match'
 const hidden = (): string[] => JSON.parse(localStorage.getItem(HIDDEN) ?? '[]')
 
-/** 2018 left of the line, 2025 right of it. The line follows the mouse, or a finger moving sideways. */
-function Compare({ d, p, line }: { d: Search; p: Place; line: number }) {
-  const [moved, setMoved] = useState<number | null>(null)
+/** Where the line starts, in percent. A new object puts every line back, even when the number is the same. */
+type Line = { x: number }
+
+function YearSwitch({ line, set, year = LAST }: { line: Line; set: (l: Line) => void; year?: number }) {
+  return (
+    <div className="flex w-full gap-1 rounded-[14px] bg-card p-1 md:w-72" role="group" aria-label="Which year to show">
+      {([[100, String(FIRST)], [50, 'Both'], [0, String(year)]] as const).map(([x, text]) => (
+        <button key={x} aria-pressed={x === line.x} onClick={() => set({ x })} className={`h-11 flex-1 rounded-[10px] text-sm font-bold ${x === line.x ? 'bg-gold text-ink' : 'hover:bg-white/10'}`}>
+          {text}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** 2018 left of the line, a later year right of it. The line follows the mouse, or a finger moving sideways. */
+function Compare({ d, p, line, year = LAST, stay = false }: { d: Search; p: Place; line: Line; year?: number; stay?: boolean }) {
+  const [moved, setMoved] = useState<{ x: number; line: Line } | null>(null)
   const down = useRef<number | null>(null)
   const dragged = useRef(false)
-  const x = moved ?? line
+  const x = moved?.line === line ? moved.x : line.x
   const move = (e: PointerEvent<HTMLElement>) => {
     if (e.pointerType !== 'mouse' && down.current === null) return
     if (down.current !== null && Math.abs(e.clientX - down.current) > 6) dragged.current = true
     const box = e.currentTarget.getBoundingClientRect()
-    setMoved(Math.min(100, Math.max(0, ((e.clientX - box.left) / box.width) * 100)))
+    setMoved({ line, x: Math.min(100, Math.max(0, ((e.clientX - box.left) / box.width) * 100)) })
   }
   return (
     <span
@@ -250,7 +265,7 @@ function Compare({ d, p, line }: { d: Search; p: Place; line: number }) {
       onPointerCancel={() => (down.current = null)}
       onPointerLeave={(e) => {
         down.current = null
-        if (e.pointerType === 'mouse') setMoved(null)
+        if (e.pointerType === 'mouse' && !stay) setMoved(null)
       }}
       onClickCapture={(e) => {
         if (!dragged.current) return
@@ -258,22 +273,22 @@ function Compare({ d, p, line }: { d: Search; p: Place; line: number }) {
         e.stopPropagation()
       }}
     >
-      <Picture src={picture(d.id, p.place, LAST)} alt={`${p.name} in ${LAST}`} />
+      <Picture src={picture(d.id, p.place, year)} alt={`${p.name} in ${year}`} />
       <span className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }}>
         <Picture src={picture(d.id, p.place, FIRST)} alt={`The same place in ${FIRST}`} />
       </span>
       {x > 0 && x < 100 && <span className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_4px_#000]" style={{ left: `${x}%` }} />}
       {x > 25 && <span className="year bottom-2 left-2">{FIRST}</span>}
-      {x < 75 && <span className="year right-2 bottom-2">{LAST}</span>}
+      {x < 75 && <span className="year right-2 bottom-2">{year}</span>}
     </span>
   )
 }
 
-function Card({ d, p, n, line }: { d: Search; p: Place; n: number; line: number }) {
+function Card({ d, p, n, line }: { d: Search; p: Place; n: number; line: Line }) {
   return (
     <Link to={at(d.id, { p: p.place })} className="flex flex-col">
       <span className="relative">
-        {d.mode === 'changed' ? <Compare key={line} d={d} p={p} line={line} /> : <Picture src={picture(d.id, p.place, LAST)} alt={p.name} className="rounded-xl" />}
+        {d.mode === 'changed' ? <Compare d={d} p={p} line={line} /> : <Picture src={picture(d.id, p.place, LAST)} alt={p.name} className="rounded-xl" />}
         <span className="number pointer-events-none absolute top-2 left-2">{n}</span>
       </span>
       <span className="mt-1.5 text-sm leading-snug font-semibold">{p.name}</span>
@@ -285,7 +300,7 @@ function Card({ d, p, n, line }: { d: Search; p: Place; n: number; line: number 
 function Results({ d, set, map }: { d: Search; set: (d: Search) => void; map: boolean }) {
   const phone = useIsMobile()
   const [country, setCountry] = useState('')
-  const [line, setLine] = useState(50)
+  const [line, setLine] = useState<Line>({ x: 50 })
   const [error, setError] = useState('')
   const places = d.places.map((p, i) => ({ p, n: i + 1 })).filter(({ p }) => !hidden().includes(p.place))
   const countries = [...new Set(places.map(({ p }) => p.country))]
@@ -344,13 +359,7 @@ function Results({ d, set, map }: { d: Search; set: (d: Search) => void; map: bo
                 <div className="flex min-w-0 flex-[3_1_480px] flex-col gap-5">
                   {d.mode === 'changed' && (
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                      <div className="flex w-full gap-1 rounded-[14px] bg-card p-1 md:w-72" role="group" aria-label="Which year to show">
-                        {([[100, String(FIRST)], [50, 'Both'], [0, String(LAST)]] as const).map(([x, text]) => (
-                          <button key={x} aria-pressed={x === line} onClick={() => setLine(x)} className={`h-11 flex-1 rounded-[10px] text-sm font-bold ${x === line ? 'bg-gold text-ink' : 'hover:bg-white/10'}`}>
-                            {text}
-                          </button>
-                        ))}
-                      </div>
+                      <YearSwitch line={line} set={setLine} />
                       <p className="text-[13px] text-soft">Slide across a picture to compare.</p>
                     </div>
                   )}
@@ -385,6 +394,7 @@ function Results({ d, set, map }: { d: Search; set: (d: Search) => void; map: bo
 function One({ d, p }: { d: Search; p: Place }) {
   const phone = useIsMobile()
   const [year, setYear] = useState(LAST)
+  const [line, setLine] = useState<Line>({ x: 50 })
   const { busy, error, reply, send } = useAsk()
   const open = d.places.filter((x) => x.place === p.place || !hidden().includes(x.place))
   const i = open.indexOf(p)
@@ -409,15 +419,10 @@ function One({ d, p }: { d: Search; p: Place }) {
       <span className="absolute top-3 left-3 rounded-md bg-ink/85 px-2.5 py-1 text-[13px] font-bold">{label}</span>
     </div>
   )
-  const pick = (y: number, text: string, big = false) => (
-    <button key={y} aria-pressed={y === year} aria-label={String(y)} onClick={() => setYear(y)} className={`h-11 flex-1 rounded-[10px] font-bold ${big ? 'text-[15px]' : 'text-xs'} ${y === year ? 'bg-gold text-ink' : 'hover:bg-white/10'}`}>
-      {text}
-    </button>
-  )
   return (
     <Page title={d.title} back={at(d.id)}>
       <main className="flex flex-col gap-4 px-5 md:flex-row md:gap-8 md:px-8 md:pt-5">
-        <div className="flex min-w-0 flex-col gap-3 md:flex-[2] md:gap-4">
+        <div className={`flex min-w-0 flex-col gap-3 md:gap-4 ${looks ? 'md:flex-[2]' : 'md:w-[clamp(380px,calc(100dvh-330px),58%)]'}`}>
           <span className="hidden md:block">
             <Link to={at(d.id)} className="flex h-11 w-fit items-center gap-1.5 text-sm font-semibold">
               <Icon name="back" />
@@ -425,36 +430,33 @@ function One({ d, p }: { d: Search; p: Place }) {
             </Link>
           </span>
           {phone && title}
-          <div className="grid gap-3 md:grid-cols-2">
-            {looks ? (
-              <>
-                {big('e0', LAST, `Your example: ${example.name}`)}
-                {big(p.place, LAST, `Match: ${p.name}`)}
-              </>
-            ) : (
-              <>
-                {!phone && big(p.place, FIRST, String(FIRST))}
-                {big(p.place, year, String(year))}
-              </>
-            )}
-          </div>
-          {!looks && (
+          {looks ? (
+            <div className="grid gap-3 md:grid-cols-2">
+              {big('e0', LAST, `Your example: ${example.name}`)}
+              {big(p.place, LAST, `Match: ${p.name}`)}
+            </div>
+          ) : (
             <>
-              {phone && (
-                <div className="flex gap-1 rounded-[14px] bg-card p-1" role="group" aria-label="Before and after">
-                  {pick(FIRST, String(FIRST), true)}
-                  {pick(LAST, String(LAST), true)}
-                </div>
-              )}
+              <Compare d={d} p={p} line={line} year={year} stay />
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <YearSwitch line={line} set={setLine} year={year} />
+                <p className="text-[13px] text-soft">Slide across the picture to compare.</p>
+              </div>
               <div className="rounded-[14px] bg-card p-3">
-                <h2 className="text-[13px] font-semibold">See when it changed, year by year</h2>
-                <div className="mt-2 flex gap-1">{YEARS.map((y) => pick(y, `'${y % 100}`))}</div>
+                <h2 className="text-[13px] font-semibold">Compare {FIRST} with</h2>
+                <div className="mt-2 flex gap-1" role="group" aria-label={`Year to compare with ${FIRST}`}>
+                  {YEARS.map((y) => (
+                    <button key={y} aria-pressed={y === year} aria-label={String(y)} onClick={() => setYear(y)} className={`h-11 flex-1 rounded-[10px] text-xs font-bold ${y === year ? 'bg-gold text-ink' : 'hover:bg-white/10'}`}>
+                      {`'${y % 100}`}
+                    </button>
+                  ))}
+                </div>
               </div>
               <p className="text-[13px] text-soft">The yellow box is 320 m wide. That is the square that matched.</p>
             </>
           )}
         </div>
-        <div className="flex min-w-0 flex-col gap-4 md:flex-1 md:pt-[60px]">
+        <div className="flex min-w-0 flex-col gap-4 md:max-w-[520px] md:flex-1 md:pt-[60px]">
           {!phone && title}
           {p.change && (
             <div className="rounded-[14px] bg-card p-3 text-sm leading-snug">
