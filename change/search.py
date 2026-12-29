@@ -20,6 +20,7 @@ from judge import PROJECT, token  # noqa: E402
 
 TABLE = "change.south_america"
 ROUNDS, SHOWN, ROWS, NEAR_KM = 4, 20, 5000, 5
+PATIENCE = 45  # seconds to wait for the picture checks of a round. Most take under 30
 SOFT = 20  # added to the size of a change, in steps, so tiny changes do not win
 COLS = [f"c{i}" for i in range(8)]
 MAX_BYTES = 40 * 10 ** 9  # per query, about 23 cents
@@ -125,39 +126,41 @@ def background(countries, n=4000, seed=0, table=TABLE):
     return unpack(r)
 
 
-def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_: None, table=TABLE, after=lambda *_: None):
+def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_: None, table=TABLE, after=lambda *_: None, want=SHOWN):
     """good: changes of the examples in steps. Returns places with a yes, best first, and every check made.
-    after(places, checks) is called at the end of each round, so a page can show what is there so far."""
+    after(places, checks) is called at the end of each round, so a page can show what is there so far.
+    It stops once it has found as many as want. Every round checks 20, so there can be more."""
     t0 = time.time()
     good, bad, base = [np.asarray(g, "f8") for g in good], [], background(countries, seed=seed, table=table)
     seen, checks = [tuple(p) for p in spots_known], []
-    with ThreadPoolExecutor(20) as ex:
-        for k in range(ROUNDS):
-            t = time.time()
-            ids, v = top(fit(good, bad, base), countries, table)
-            p = spots(ids)
-            pick = apart(p, seen, SHOWN)
-            t1 = time.time()
-
-            def check(i):
-                try:
-                    return agent.check(p[i][0], p[i][1], what, lookalikes)
-                except Exception as e:  # one failed picture must not end the search
-                    return dict(answer="error", change=str(e)[:80], cost=0)
-            says = list(ex.map(check, pick))
-            for i, s in zip(pick, says):
-                seen.append(tuple(p[i]))
-                checks.append(dict(id=ids[i], lon=p[i][0], lat=p[i][1], round=k, answer=s["answer"], change=s["change"], cost=s["cost"], v=v[i]))
-                if s["answer"] in ("yes", "no"):
-                    (good if s["answer"] == "yes" else bad).append(v[i])
-            n = sum(c["answer"] == "yes" for c in checks)
-            log(f"round {k + 1}: search {t1 - t:.1f} s, pictures {time.time() - t1:.1f} s, "
-                f"{sum(s['answer'] == 'yes' for s in says)} of {len(says)} yes, {n} found, {time.time() - t0:.0f} s")
-            w = fit(good, bad, base)
-            yes = sorted((c for c in checks if c["answer"] == "yes"), key=lambda c: -float(rate(c["v"], w)))[:SHOWN]
-            after(yes, checks)
-            if n >= SHOWN or not pick:
-                break
+    ex = ThreadPoolExecutor(2 * SHOWN)  # twice as many as a round needs, in case some are still stuck in the one before
+    for k in range(ROUNDS):
+        t = time.time()
+        ids, v = top(fit(good, bad, base), countries, table)
+        p = spots(ids)
+        pick = apart(p, seen, SHOWN)
+        t1 = time.time()
+        says = {i: dict(answer="error", change="too slow", cost=0) for i in pick}
+        jobs = {ex.submit(agent.check, p[i][0], p[i][1], what, lookalikes): i for i in pick}
+        for job in agent.done_by(jobs, PATIENCE):
+            try:
+                says[jobs[job]] = job.result()
+            except Exception as e:  # one failed picture must not end the search
+                says[jobs[job]]["change"] = str(e)[:80]
+        for i, s in says.items():
+            seen.append(tuple(p[i]))
+            checks.append(dict(id=ids[i], lon=p[i][0], lat=p[i][1], round=k, answer=s["answer"], change=s["change"], cost=s["cost"], v=v[i]))
+            if s["answer"] in ("yes", "no"):
+                (good if s["answer"] == "yes" else bad).append(v[i])
+        n = sum(c["answer"] == "yes" for c in checks)
+        log(f"round {k + 1}: search {t1 - t:.1f} s, pictures {time.time() - t1:.1f} s, "
+            f"{sum(s['answer'] == 'yes' for s in says.values())} of {len(says)} yes, {n} found, {time.time() - t0:.0f} s")
+        w = fit(good, bad, base)
+        yes = sorted((c for c in checks if c["answer"] == "yes"), key=lambda c: -float(rate(c["v"], w)))[:SHOWN]
+        after(yes, checks)
+        if n >= want or not pick:
+            break
+    ex.shutdown(wait=False, cancel_futures=True)
     return yes, checks
 
 

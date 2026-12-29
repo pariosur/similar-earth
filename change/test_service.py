@@ -16,17 +16,23 @@ runs, tables = [], []
 
 def examples(s, n=6):
     runs.append(s["countries"])
+    V.judge.bill[0] += .1
     return dict(good=[dict(name="x", lat=1, lon=i, source="", vector=np.ones((2, 64)) * i) for i in range(n)], cost=.1)
 
 
-def search(what, like, countries, good, known, table, after):
+def search(what, like, countries, good, known, table, after, want):
     tables.append((table, len(good), len(known)))
     yes = [dict(id=i, lat=1.0, lon=float(i), change="a mine", cost=.05) for i in range(3)]
+    V.judge.bill[0] += .05
     after(yes[:1], yes[:1])
+    V.judge.bill[0] += .1
     after(yes, yes)
     return yes, yes
 
 
+slow = V.agent.ThreadPoolExecutor(2)
+late = [slow.submit(V.time.sleep, 1), slow.submit(lambda: 5)]
+assert [j.result() for j in V.agent.done_by(late, .3)] == [5], "one stuck answer does not hold up the rest"
 V.agent.understand = lambda q, saved: dict(spec)
 V.agent.examples, V.S.search, V.pictures = examples, search, lambda *_: None
 V.start = lambda name: V.work(name)  # at once, not in a thread
@@ -66,6 +72,29 @@ assert V.one(ask()["id"])["status"] == "none"
 V.agent.examples = examples
 ask()
 assert tables[-1][0] == "change.world_small", "a search with no country uses the small table, and one that found nothing can be tried again"
+
+def rounds(what, like, countries, good, known, table, after, want):
+    yes = []
+    while len(yes) < want:
+        yes += [dict(id=len(yes) + i, lat=1.0, lon=1.0, change="a dam", cost=.01) for i in range(12)]
+        after(yes[:20], yes)
+    return yes[:20], yes
+
+
+V.S.search = rounds
+spec.update(countries=["UY"])
+name = ask()["id"]
+d = V.one(name)
+assert (len(d["places"]), d["more"]) == (10, True), "10 at first"
+V.S.search = lambda *a, **k: 1 / 0
+V.more(name)
+d = V.one(name)
+assert (d["status"], len(d["places"]), d["more"]) == ("done", 10, True), "a failed try for more keeps the 10"
+V.S.search = rounds
+V.more(name)
+d = V.one(name)
+assert (len(d["places"]), d["more"]) == (20, False), "20 at most"
+assert not V.one("gold-mine-pe")["more"], "nothing more to find"
 
 V.S.search = lambda *a, **k: 1 / 0
 spec.update(countries=["BO"])

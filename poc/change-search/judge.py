@@ -35,7 +35,7 @@ def fetch(url, body=None, headers=None):
         try:
             r = urllib.request.Request(url, json.dumps(body).encode() if body else None,
                                        {"Content-Type": "application/json", "User-Agent": "research-script", **(headers or {})})
-            return json.loads(urllib.request.urlopen(r, timeout=120).read())
+            return json.loads(urllib.request.urlopen(r, timeout=45).read())
         except urllib.error.HTTPError as e:
             if e.code not in (408, 429, 500, 502, 503, 504) or k == 5:
                 raise RuntimeError(f"{e.code} {e.read()[:300]}") from e

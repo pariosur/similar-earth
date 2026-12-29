@@ -228,6 +228,14 @@ def changed(places):
         return spread([p for r in ex.map(one, jobs[:TILES]) for p in r], TRY)
 
 
+def done_by(jobs, seconds):
+    """Jobs as they finish. Gives up on the rest after this long, so one stuck answer cannot hold up everything."""
+    try:
+        yield from as_completed(jobs, timeout=seconds)
+    except TimeoutError:
+        pass
+
+
 def examples(spec, log=lambda *_: None):
     """Up to WANT places where it really appeared, each with a "yes" from the picture check."""
     t0 = time.time()
@@ -240,7 +248,7 @@ def examples(spec, log=lambda *_: None):
     good, bad, cost = [], [], 0.0
     ex = ThreadPoolExecutor(16)
     jobs = {ex.submit(check, p["lon"], p["lat"], spec["what"], spec["lookalikes"]): p for p in pool}
-    for j in as_completed(jobs):
+    for j in done_by(jobs, 90):
         if j.exception():
             continue
         p, r = jobs[j], j.result()

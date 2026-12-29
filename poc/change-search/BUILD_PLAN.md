@@ -2,7 +2,7 @@
 
 ## In short
 
-A person types a change, such as "new gold mines in Peru". The app shows about 20 places where that happened between 2018 and 2025, each with a before and after picture. People can also ask for a later start, such as "since 2021", and get approximate dates.
+A person types a change, such as "new gold mines in Peru". The app shows 10 places where that happened between 2018 and 2025, or up to 20 if they ask for more. Each has a before and after picture. People can also ask for a later start, such as "since 2021", and get approximate dates.
 
 ```text
 Question
@@ -39,7 +39,7 @@ The app covers the whole world at launch. South America is loaded first, only as
 | A few seconds | The agent says what it is looking for, or asks one question |
 | Up to 2 minutes | The example places appear as they pass the picture check |
 | About 30 seconds later | The first checked results |
-| 1 to 2 minutes more | The list improves until it holds up to 20 checked places |
+| 1 to 2 minutes more | The first 10 checked places are ready. "Show more" goes up to 20 |
 
 Someone who asks the same thing later sees the finished list at once. These times are estimates until phase 1 and phase 3 measure them.
 
@@ -373,8 +373,8 @@ The learning rounds, from `gemini_loop.py`:
 
 1. Score, take the best 20 places not yet checked, and send them to Gemini in parallel.
 2. "Yes" places join the good examples, "no" places join the bad ones, and "unsure" places are left out.
-3. Fit again. Stop after 4 rounds, or earlier when 18 of 20 in a round are "yes".
-4. The final list is the best 20 places with a "yes". If there are fewer, show fewer.
+3. Fit again, for 4 rounds at most.
+4. It stops once 10 places have a "yes", or 20 if the visitor asked for more. If there are fewer, show fewer.
 
 Expected time for the rounds: 1 to 2 minutes. Fetching two new pictures took about 8 seconds and a Gemini answer about 4 seconds. The slowest round in the test took 28 seconds, with several searches running at once.
 
@@ -388,6 +388,8 @@ Pictures come from Sentinel-2 through the Microsoft Planetary Computer, using th
 
 - The same thing in the same area has one id, so it is paid for once. The agent sees what was searched before and uses the same words, so "photovoltaic parks" finds "a solar farm".
 - With fewer than 5 local examples it borrows from saved searches for the same thing elsewhere, and says the results are less certain.
+- It shows 10 places. "Show more" goes up to 20, and only then does it search further. Pablo asked for this. "New solar farms in Thailand" gave its first 10 in 85 s for 12.5 cents, and 20 after another 85 s.
+- A round waits 45 s at most for its picture checks. One slow answer from Gemini once held up a search for over two minutes.
 - It refuses a new search when it could pass the $5 a day. Saved searches keep working.
 - `test_service.py` checks these rules for free.
 
