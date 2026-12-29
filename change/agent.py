@@ -67,7 +67,7 @@ def check(lon, lat, what, lookalikes, near=True):
 SCHEMA = obj(
     mode={"type": "STRING", "enum": ["changed", "looks"]},
     decision={"type": "STRING", "enum": ["search", "ask", "refuse"]},
-    message=STR, options=arr(STR), what=STR, lookalikes=arr(STR), title=STR, countries=arr(STR), example_countries=arr(STR), since=NUM,
+    message=STR, options=arr(STR), what=STR, lookalikes=arr(STR), title=STR, countries=arr(STR), region=STR, box=arr(NUM), example_countries=arr(STR), since=NUM,
     tags=arr(arr(obj(key=STR, value=STR))),
     known=arr(obj(name=STR, lat=NUM, lon=NUM)),
     spots=arr(obj(name=STR, lat=NUM, lon=NUM)), without=arr(STR),
@@ -83,10 +83,12 @@ decision:
 - "refuse" when the thing is smaller than about 100 m, cannot be seen from above, or is not about places.
 message: for "ask", one short question. For "refuse", one plain sentence saying why. Otherwise empty.
 options: for "ask", 2 to 4 short answers. Otherwise empty.
-what: the thing to look for as a singular phrase with "a" or "an", such as "a solar farm".
-lookalikes: 3 to 6 other things that could be mistaken for it in a satellite picture and are not what they asked for, each a short plural phrase. Include natural ones if there are any. Never list a kind of the thing itself, or something that looks the same from above, such as a copper mine for a gold mine.
+what: the thing to look for as a singular phrase with "a" or "an", such as "a solar farm". If the question is about losing something, say what was there in 2018 and what is there now, such as "a farm field that was dense forest in 2018" for deforestation.
+lookalikes: 3 to 6 other things that could be mistaken for it in a satellite picture and are not what they asked for, each a short plural phrase. Include natural ones if there are any. Never list a kind of the thing itself, or something that looks the same from above, such as a copper mine for a gold mine. If "what" says what was there in 2018, add the same result from another start, such as "farm fields that were already pasture or open land in 2018".
 title: a short, clean title, such as "New solar farms in Chile". No personal details from the question.
 countries: two-letter ISO codes of the area asked for. Empty means the whole world.
+region: the name of the area if it is not made of whole countries, such as "Amazon", "Andalusia" or "Sahel". Then countries lists the ones it lies in. Otherwise empty.
+box: for a region, its west, south, east and north limits in degrees. If its shape is irregular, choose the box around its core, so that most of the box is really in the region. Otherwise empty.
 example_countries: if countries is empty, 4 countries where this has happened often since 2018. Otherwise empty.
 since: the first year they care about, from 2018 to 2025. Use 2018 if they do not say.
 tags: 1 to 4 ways that OpenStreetMap maps this thing. Each is a list of key and value pairs that must all match. Use real, common tags, most specific first.
@@ -153,11 +155,38 @@ def typical(title, spots):
     return good[min(max(int(out["best"]), 1), len(good)) - 1][0]
 
 
+CHANGED = """These are two satellite pictures of the same place, 1.3 km wide. The first is from {a}, the second from {b}. The yellow box is 320 m wide.
+before: what was in the box in the first picture.
+after: what is in the box in the second picture.
+clear: "yes" if something new was built, dug, cleared, flooded or dried out in or across the box. "no" if only the light, the season, the crops or the clouds differ.
+what: the new thing as a singular phrase with "a" or "an", such as "a solar farm" or "a field cleared from forest". Empty if clear is "no".
+title: the same as a short plural title, such as "New solar farms" or "Forest cleared for fields". Empty if clear is "no"."""
+
+
+def whats_new(lat, lon):
+    """What changed at a point on the map. It looks at the square that changed most within 600 m, because a pin is never exact.
+    Returns None if nothing clearly did."""
+    found = changed([dict(name="", lat=lat, lon=lon, source="", year=None, half=(600, 600))])
+    if not found:
+        return None
+    p, pics = found[0], []
+    for y in (BEFORE, AFTER):
+        out = io.BytesIO()
+        J.picture(p["lon"], p["lat"], y).convert("RGB").crop((192, 192, 576, 576)).resize((768, 768)).save(out, "JPEG", quality=90)
+        pics.append(out.getvalue())
+    r = compare(CHANGED.format(a=BEFORE, b=AFTER), obj(before=STR, after=STR, clear={"type": "STRING", "enum": ["yes", "no"]}, what=STR, title=STR), pics)
+    return dict(lat=p["lat"], lon=p["lon"], what=r["what"], title=r["title"]) if r["clear"] == "yes" and r["title"] else None
+
+
 def alike(example, place):
     """How well a place fits the example (0 close, 1 partly, 2 different) and what they share, in one line."""
     fits = ["close", "partly", "different"]
     out = compare(ALIKE, obj(shared=STR, alike={"type": "STRING", "enum": fits}), [shot(example), shot(place)])
     return fits.index(out["alike"]), out["shared"]
+
+
+def inside(p, box):
+    return not box or (box[0] <= p["lon"] <= box[2] and box[1] <= p["lat"] <= box[3])
 
 
 def understand(question, saved=()):
@@ -169,6 +198,10 @@ def understand(question, saved=()):
         out[k] = [c.upper() for c in out[k] if re.fullmatch(r"[A-Za-z]{2}", c)]
     out["tags"] = [s for s in out["tags"][:4] if s and all(re.fullmatch(r"[a-z_:]{2,40}", p["key"]) and
                                                            re.fullmatch(r"[\w .;-]{1,40}", p["value"]) for p in s)]
+    b = out["box"]
+    if not (out["region"] and len(b) == 4 and -180 <= b[0] < b[2] <= 180 and -90 <= b[1] < b[3] <= 90):
+        out["region"], out["box"] = "", []
+    out["known"] = [p for p in out["known"] if inside(p, out["box"])]
     out["spots"] = [p for p in out["spots"] if abs(p["lat"]) <= 90 and abs(p["lon"]) <= 180]
     out["place"] = out["spots"][0] if out["spots"] else None
     out["since"] = min(max(int(out["since"]), BEFORE), AFTER)
@@ -197,9 +230,13 @@ def mapped(spec):
     if not sets:
         return []
     # the server returns the lowest numbers first, so old entries must be left out in the query or they fill the limit
-    jobs = [f'[out:json][timeout:40];area["ISO3166-1"="{z}"][admin_level=2]->.a;(' + "".join(
-        f'way{s}(area.a)(if:id()>{FIRST_WAY});rel{s}(area.a)(if:id()>{FIRST_REL});wr{s}["start_date"~"^(2019|202[0-5])"](area.a);'
-        for s in sets) + ");out tags bb 20000;" for z in zones]
+    def job(head, a):
+        return f"[out:json][timeout:40]{head};(" + "".join(
+            f'way{s}{a}(if:id()>{FIRST_WAY});rel{s}{a}(if:id()>{FIRST_REL});wr{s}["start_date"~"^(2019|202[0-5])"]{a};' for s in sets) + ");out tags bb 20000;"
+    jobs = [job(f';area["ISO3166-1"="{z}"][admin_level=2]->.a', "(area.a)") for z in zones]
+    if box := spec.get("box"):  # in four parts, because the server stops at 20,000 and a big region would come from one corner
+        (w, s0, e, n), x, y = box, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        jobs = [job(f"[bbox:{c[1]:.3f},{c[0]:.3f},{c[3]:.3f},{c[2]:.3f}]", "") for c in ((w, s0, x, y), (x, s0, e, y), (w, y, x, n), (x, y, e, n))]
     out = {}
     with ThreadPoolExecutor(2) as ex:  # the public server allows two at a time
         for e in (e for r in ex.map(overpass, jobs) for e in r if "bounds" in e):
@@ -296,7 +333,7 @@ def examples(spec, log=lambda *_: None):
     osm = mapped(spec)
     log(f"{len(osm)} on the map, {sum(p['year'] is not None for p in osm)} dated after 2018, {len(spec['known'])} from Gemini", time.time() - t0)
     # Gemini's coordinates are rough, so look up to 3 km around them for the square that changed most
-    places = osm + [dict(p, source="", year=None, across=0, half=(3000, 3000)) for p in spec["known"]]
+    places = osm + [dict(p, source="", year=None, across=0, half=p.get("half", (3000, 3000))) for p in spec["known"]]
     pool = changed(places) if places else []
     log(f"{len(pool)} places to check", time.time() - t0)
     good, bad, cost = [], [], 0.0

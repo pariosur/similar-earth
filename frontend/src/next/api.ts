@@ -37,6 +37,8 @@ export interface Reply {
   status: 'ask' | 'refuse'
   message: string
   options: string[]
+  lat?: number
+  lon?: number
 }
 
 async function call<T>(path: string, body?: object): Promise<T> {
@@ -50,7 +52,7 @@ async function call<T>(path: string, body?: object): Promise<T> {
   throw new Error(typeof detail === 'string' ? detail : 'Something went wrong. Please try again.')
 }
 
-export const ask = (q: { question: string } | { lat: number; lon: number }) => call<Search | Reply>('/changes', q)
+export const ask = (q: { question?: string; lat?: number; lon?: number; changed?: boolean }) => call<Search | Reply>('/changes', q)
 export const saved = () => call<Saved[]>('/changes')
 export const more = (id: string) => call<Search>(`/changes/${id}/more`, {})
 export const flag = (id: string, place: string) => call(`/changes/${id}/flag`, { place })

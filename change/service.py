@@ -4,6 +4,7 @@
 
 POST /changes {"question": "..."}      a saved search, a question back, or a new search that has started
 POST /changes {"lat": 1, "lon": 2}     places that look like this one
+POST /changes {..., "changed": true}   says what changed there, and asks where to look for more. Send the answer back with that lat and lon
 GET  /changes                          finished searches, for the home page
 GET  /changes/ID                       the step it is at and the places so far
 GET  /near?lat=1&lon=2, /find?q=Cusco  the town at a point, and the point of a town
@@ -39,6 +40,7 @@ DAY_LIMIT = float(os.environ.get("CHANGE_DAY_LIMIT", 5))  # dollars
 HOLD = 0.65  # kept free for each running search, the most one should cost
 ENOUGH = 5  # with fewer examples than this, borrow from saved searches for the same thing elsewhere
 FIRST, MOST = 10, S.SHOWN  # places shown at first, and after asking for more
+EACH = 3  # places from one country when the area is big, or a worldwide search shows only India
 FLAGS = 2  # different visitors before a place is hidden
 judge.MAX_DOLLARS = float("inf")  # that cap is per process. Here a search makes at most 120 checks and the day has a limit
 POOL, BATCH, SLOW = 36, 12, 25  # "looks like": places to compare with the example at most, at once, and seconds to wait for them
@@ -92,12 +94,17 @@ def room():
     return spend(0) + HOLD * (1 + sum(d["status"] == "running" and d.get("mode") != "looks" for d in everything())) <= DAY_LIMIT
 
 
-def name_of(what, countries):
+def slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def name_of(what, countries, region=""):
     """The same thing in the same area always gets the same id, so nobody pays for it twice."""
-    area = "-".join(sorted(c.lower() for c in countries)) or "world"
+    codes = sorted(c.lower() for c in countries)
+    area = "-".join([slug(region), *codes[:len(codes) == 1]] if slug(region) else codes) or "world"
     if len(area) > 30:
         area = hashlib.md5(area.encode()).hexdigest()[:10]
-    return re.sub(r"[^a-z0-9]+", "-", re.sub(r"^(an?|the) ", "", what.lower())).strip("-")[:60] + "-" + area
+    return slug(re.sub(r"^(an?|the) ", "", what.lower()))[:60] + "-" + area
 
 
 def public(d):
@@ -146,8 +153,10 @@ def work(name):
             settle()
             step(f"Checked {len(checks)} places", places=shown(yes))
         wide = not d["countries"] or len(d["countries"]) > 60  # reading the whole table would cost 63 cents a round
+        box = d["spec"].get("box") or ()
         yes, _ = S.search(d["what"], d["spec"]["lookalikes"], d["countries"], [np.array(e["vector"]) for e in use],
-                          [(e["lon"], e["lat"]) for e in d["examples"]], table=TABLE + "_small" * wide, after=after, want=d["want"])
+                          [(e["lon"], e["lat"]) for e in d["examples"]], table=TABLE + "_small" * wide, after=after, want=d["want"],
+                          each=EACH if not box and (not d["countries"] or len(d["countries"]) >= 8) else None, box=box)
         step("Done", status="done")
     except Exception as e:
         print("search", name, "failed:", repr(e)[:500], flush=True)
@@ -213,6 +222,7 @@ class Ask(BaseModel):
     question: str = Field("", max_length=500)
     lat: float | None = Field(None, ge=-90, le=90)
     lon: float | None = Field(None, ge=-180, le=180)
+    changed: bool = False
 
 
 class Flag(BaseModel):
@@ -249,12 +259,21 @@ def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=N
 def ask(q: Ask):
     if spend(0) >= DAY_LIMIT:
         raise HTTPException(429, "Today's limit for new searches is reached. Saved searches still work.")
-    if q.lat is not None and q.lon is not None:
+    question, point = q.question.strip(), q.lat is not None and q.lon is not None
+    if point and q.changed:
+        new = agent.whats_new(q.lat, q.lon)
+        settle()
+        if not new:
+            return dict(status="refuse", message="We see no clear change here between 2018 and 2025. Try a spot where something new appeared.", options=[])
+        country = names.near(new["lat"], new["lon"])["country"]
+        return dict(status="ask", message=f"This looks like {new['what']}. Where should we look for more?",
+                    options=[f"{new['title']} in {country}", f"{new['title']} worldwide"], lat=new["lat"], lon=new["lon"])
+    if point and not question:
         near = names.near(q.lat, q.lon)["name"]
         return looks(dict(name=near, lat=q.lat, lon=q.lon), f"Places like the land {near[0].lower() + near[1:]}" if near.startswith("Near ") else f"Places like {near}")
-    if len(q.question.strip()) < 3:
+    if len(question) < 3:
         raise HTTPException(422, "Please describe a place or a change.")
-    spec = agent.understand(q.question, {d["what"] for d in everything() if d["what"] and d["status"] in ("running", "done")})
+    spec = agent.understand(question, {d["what"] for d in everything() if d["what"] and d["status"] in ("running", "done")})
     spend(spec["cost"])
     if spec["decision"] != "search":
         return dict(status=spec["decision"], message=spec["message"], options=spec["options"])
@@ -268,7 +287,9 @@ def ask(q: Ask):
         best = agent.typical(spec["title"], spec["spots"])
         settle()
         return looks(best, spec["title"], spec["countries"], spec["without"], how, spec["min_c"], spec["max_c"], spec["by_min"], spec["by_max"])
-    name = name_of(spec["what"], spec["countries"])
+    if point:  # the place they picked is one of the examples, and it is checked like the others
+        spec["known"].insert(0, dict(name=names.near(q.lat, q.lon)["name"], lat=q.lat, lon=q.lon, half=(160, 160)))
+    name = name_of(spec["what"], spec["countries"], spec.get("region", ""))
     with lock:
         d = load(name)
         if d and d["status"] in ("running", "done"):

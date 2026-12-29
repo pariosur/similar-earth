@@ -20,8 +20,9 @@ def examples(s, n=6):
     return dict(good=[dict(name="x", lat=1, lon=i, source="", vector=np.ones((2, 64)) * i) for i in range(n)], cost=.1)
 
 
-def search(what, like, countries, good, known, table, after, want):
+def search(what, like, countries, good, known, table, after, want, each, box):
     tables.append((table, len(good), len(known)))
+    assert each == (None if countries else 3), "a worldwide search must not be all one country"
     yes = [dict(id=i, lat=1.0, lon=float(i), change="a mine", cost=.05) for i in range(3)]
     V.judge.bill[0] += .05
     after(yes[:1], yes[:1])
@@ -74,7 +75,7 @@ V.agent.examples = examples
 ask()
 assert tables[-1][0] == "change.world_small", "a search with no country uses the small table, and one that found nothing can be tried again"
 
-def rounds(what, like, countries, good, known, table, after, want):
+def rounds(what, like, countries, good, known, table, after, want, each, box):
     yes = []
     while len(yes) < want:
         yes += [dict(id=len(yes) + i, lat=1.0, lon=1.0, change="a dam", cost=.01) for i in range(12)]
@@ -124,10 +125,23 @@ assert ask()["mode"] == "looks", "no question when they gave a number"
 V.agent.understand = lambda q, saved: dict(spec)
 V.S.looks = None
 assert V.ask(V.Ask(lat=1, lon=2))["id"] == d["id"], "the same place again is free"
-V.judge.picture = lambda lon, lat, year, box: V.judge.Image.new("RGB", (8, 8))
+V.judge.picture = lambda lon, lat, year, box=True: V.judge.Image.new("RGB", (8, 8))
 assert V.picture(d["id"], "4-0", 2020).media_type == V.picture(d["id"], "e0", 2025).media_type == "image/jpeg"
 assert all(refused(lambda: V.picture(d["id"], *a), 404) for a in (("99-0", 2020), ("e1", 2020), ("4-0", 2017)))
 assert refused(lambda: V.ask(V.Ask(question=" ")), 422)
+
+assert (V.name_of("a dam", ["ES"], "Andalusia"), V.name_of("a dam", ["BR", "PE"], "Amazon"), V.name_of("a dam", ["PE", "BR"])) == ("dam-andalusia-es", "dam-amazon", "dam-br-pe")
+points = np.array([[i, 0.0] for i in range(8)])
+assert V.S.apart(points, [], 8, np.array([1, 1, 1, 1, 2, 2, 3, 3]), 2, [2]) == [0, 1, 4, 6, 7], "two from each country, counting the one it had"
+V.agent.changed = lambda p: [dict(p[0], lat=p[0]["lat"] + .001)] if p[0]["lat"] else []
+V.agent.gemini = lambda text, schema, pictures: (dict(clear="yes", what="a mine", title="New mines"), .01, 1)
+d = V.ask(V.Ask(lat=1, lon=2, changed=True))
+assert (d["status"], d["options"], d["lat"]) == ("ask", ["New mines in C", "New mines worldwide"], 1.001)
+assert V.ask(V.Ask(lat=0, lon=2, changed=True))["status"] == "refuse"
+V.S.search = search
+spec.update(countries=["PY"], known=[])
+assert V.load(V.ask(V.Ask(question=d["options"][0], lat=1.001, lon=2))["id"])["spec"]["known"][0]["lat"] == 1.001, "the picked place is an example"
+V.S.search = lambda *a, **k: 1 / 0
 
 V.spend(1.5 - V.spend(0))
 spec.update(countries=["EC"])

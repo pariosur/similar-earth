@@ -105,6 +105,25 @@ function useAsk() {
   return { busy, error, reply, send }
 }
 
+/** What the agent says back, with buttons when it asks something. */
+function Answer({ error, reply, pick }: { error: string; reply: Reply | null; pick: (option: string) => void }) {
+  if (!reply) return error ? <p role="alert" className="mt-4 text-[15px]">{error}</p> : null
+  return (
+    <div className="mt-4 rounded-[14px] bg-card p-4">
+      <p className="font-semibold">{reply.message}</p>
+      {reply.options.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {reply.options.map((o) => (
+            <button key={o} className="btn h-auto min-h-12 py-2 text-left" onClick={() => pick(o)}>
+              {o}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Ask({ start }: { start: string }) {
   const [text, setText] = useState(start)
   const [list, setList] = useState<Saved[]>([])
@@ -143,21 +162,7 @@ function Ask({ start }: { start: string }) {
         </form>
         <div aria-live="polite" className="text-left">
           {busy && <p className="mt-4 text-[15px] text-soft">Working out what you mean...</p>}
-          {error && <p className="mt-4 text-[15px]">{error}</p>}
-          {reply && (
-            <div className="mt-4 rounded-[14px] bg-card p-4">
-              <p className="font-semibold">{reply.message}</p>
-              {reply.options.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {reply.options.map((o) => (
-                    <button key={o} className="btn" onClick={() => send({ question: `${text} (${o})` })}>
-                      {o}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+          <Answer error={error} reply={reply} pick={(o) => send({ question: `${text} (${o})` })} />
         </div>
         <h2 className="mt-7 mb-3 text-left text-xs font-bold tracking-[0.08em] text-soft uppercase md:mt-12 md:mb-4">{list.length ? 'Already searched' : 'Or start here'}</h2>
         <div className="grid gap-2.5 text-left md:grid-cols-3 md:gap-4">
@@ -429,14 +434,16 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
   )
 }
 
-function MoreLikeThis({ p }: { p: Place }) {
+function MoreLikeThis({ p, changed }: { p: Place; changed: boolean }) {
   const { busy, error, reply, send } = useAsk()
   return (
     <>
-      <button className="btn btn-gold flex-[1.4]" disabled={busy} onClick={() => send({ lat: p.lat, lon: p.lon })}>
-        {busy ? 'Searching...' : 'More like this'}
+      <button className="btn btn-gold flex-[1.4]" disabled={busy} onClick={() => send({ lat: p.lat, lon: p.lon, changed })}>
+        {busy ? 'Looking...' : 'More like this'}
       </button>
-      {(error || reply) && <p role="alert" className="text-sm">{error || reply?.message}</p>}
+      <div aria-live="polite" className="order-last w-full empty:hidden">
+        <Answer error={error} reply={reply} pick={(question) => send({ question, lat: reply?.lat, lon: reply?.lon })} />
+      </div>
     </>
   )
 }
@@ -530,7 +537,7 @@ function Detail({ d, p, list, to }: { d: Search; p: Place; list: Place[]; to: (p
       </p>
       {phone && <Warning />}
       <div className="flex flex-wrap gap-2.5">
-        {looks && <MoreLikeThis key={p.place} p={p} />}
+        <MoreLikeThis key={p.place} p={p} changed={!looks} />
         <button className="btn flex-1" onClick={reject}>Not a match</button>
       </div>
     </section>
@@ -596,11 +603,17 @@ function PickPlace() {
           <div className="font-bold">{none ? 'No town by that name' : (spot && name) || 'Move the map to start'}</div>
           {spot && <div className="text-xs text-soft">{point(spot)}</div>}
         </div>
-        <p className="text-[13px] text-soft">Move the map until the pin sits on your example. Zoom in close for the best match.</p>
-        <button className="btn btn-gold" disabled={!spot || busy} onClick={() => spot && send(spot)}>
-          {busy ? 'Searching...' : 'Find places that look like this'}
+        <p className="text-[13px] text-soft">Move the map until the pin sits on your example, and zoom in close. Changes are from 2018 to 2025.</p>
+        <button className="btn btn-gold" disabled={!spot || busy} onClick={() => spot && send({ ...spot, changed: true })}>
+          Find places that changed like this
         </button>
-        {(error || reply) && <p role="alert" className="text-sm">{error || reply?.message}</p>}
+        <button className="btn" disabled={!spot || busy} onClick={() => spot && send(spot)}>
+          Find places that look like this
+        </button>
+        <div aria-live="polite">
+          {busy && <p className="text-sm text-soft">Looking at this spot...</p>}
+          <Answer error={error} reply={reply} pick={(question) => send({ question, lat: reply?.lat, lon: reply?.lon })} />
+        </div>
       </div>
     </main>
   )

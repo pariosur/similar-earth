@@ -197,7 +197,7 @@ Also run the Flash-Lite check again with the look-alikes named in the question. 
 - Claude graded the pictures and knew which places the agent had chosen. The grading maps were not used.
 - Not tested: a question with no country, things that disappear, things that are rarely on OpenStreetMap, and Flash-Lite with the look-alikes named.
 - The agent does not return look-alikes. The places Gemini rejects can do that job.
-- The area can only be a country so far, not a state or region.
+- The area can be a country or, since December 29, 2026, a region such as the Amazon or Andalusia. A region is a box of longitude and latitude, so its corners can include land outside it.
 
 ## Phase 2: load the data and check accuracy
 
@@ -440,9 +440,20 @@ Working: Ask, Results, Place with a picture for each year, the map, picking a pl
 - The example's own region is left out.
 - Gemini compares each result with the example, writes one line on what they share, and leaves out the different ones. The example stays in view next to the results. "Places like Tuscany, but 1 to 3 °C warmer" took 35 s.
 
+First searches on the whole world table, December 29, 2026. The agent that built it looked at the pictures, so these are not graded against a map:
+
+| Search | Looks right | Time |
+|---|---|---|
+| New gold mines in Peru | 10 of 10 | 65 s |
+| New solar farms worldwide, at most 3 per country | 9 of 10, in 8 countries | 143 s |
+| New solar farms in Andalusia | Not looked at | 61 s |
+| Deforestation in the Amazon | 10 of 10 | 66 s |
+| Forest cleared for farming in Brazil | 10 of 10 | 126 s |
+
+The first Amazon search was mostly wrong. It looked for "a cleared forest field" and found old pasture turned into crops. When something is lost, the agent now has to say what was there in 2018.
+
 Not built yet:
 
-- "Find places that changed like this" from a picked place, and "More like this" on a change. The buttons are left out until the search can start from one place.
 - Sign in, the later start year, removing a wrong example, and link previews.
 - Old shared map links, and the featured maps as saved searches.
 
@@ -454,7 +465,7 @@ Screens the mockup does not have yet. Draw them and show Pablo before building:
 - **Later start year:** results that look older sit behind one link, and the list says "approximately since 2021".
 - **Empty or failed:** say what happened and what to try. "We found 6 places in Uruguay. Search nearby countries too?"
 
-"More like this" and picking your own place start from one example. Tests showed one example is weak, so Gemini first says in words what changed there, and the agent finds more examples of it. This path is untested. Try it in phase 2.
+"More like this" and picking your own place start from one example. Tests showed one example is weak, so Gemini first says in words what changed there, and the agent finds more examples of it. Built on December 29, 2026: it looks at the square that changed most within 600 m, says what it sees, and asks whether to search the country or the world. It named a solar farm in Chile and a skyscraper in New York, and found no change in the Sahara. It took 15 to 60 s to answer.
 
 "Not a match" hides the result for that person and counts as a flag. It does not run the search again. "More like this" is a new search, so it counts towards the limit.
 

@@ -8,6 +8,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -88,9 +89,20 @@ def rate(v, w):
     return v @ w / (np.linalg.norm(v, axis=-1) + SOFT)
 
 
-def where(countries):
+def where(countries, box=()):
+    """box: west, south, east, north. Only roughly here, up to a zone too wide and half a degree too high. inside() does the rest."""
     ids = [c["id"] for c in COUNTRIES if c["a2"] in countries]
-    return f"where country in ({','.join(map(str, ids))})" if ids else ""
+    parts = [f"country in ({','.join(map(str, ids))})"] if ids else []
+    if box:
+        a, b = (min(int((x + 180) // 6) + 1, 60) for x in (box[0], box[2]))
+        s, n = (int(y * 110600 / 320) for y in (box[1] - .5, box[3] + .5))
+        half = [f"id >> 40 between {a + k} and {b + k} and ((id >> 20) & 1048575) between {max(s + up, 0)} and {n + up}" for k, up in ((0, 0), (100, 31250))]
+        parts.append(f"({' or '.join(half)})")
+    return "where " + " and ".join(parts) if parts else ""
+
+
+def inside(p, box):
+    return (p[:, 0] >= box[0]) & (p[:, 0] <= box[2]) & (p[:, 1] >= box[1]) & (p[:, 1] <= box[3]) if box else np.ones(len(p), bool)
 
 
 def score(w):
@@ -100,16 +112,21 @@ def score(w):
     return f"({total} - {128 * w.sum()}) / (size + {SOFT * STEP * 1000:.3f})"
 
 
-def top(w, countries, table=TABLE):
+def top(w, countries, table=TABLE, each=None, box=()):
     """The best squares, best first. Grouping them by area in SQL takes three times as long, so apart() spaces them out here.
-    ponytail: if a few huge places fill all ROWS a round gets fewer than 20 to check. Group by block in SQL if that happens."""
-    r = bq(f"select id, {','.join(COLS)} from {table} {where(countries)} order by {score(w)} desc limit {ROWS}")
-    return [int(x[0]) for x in r], unpack([x[1:] for x in r])
+    ponytail: if a few huge places fill all ROWS a round gets fewer than 20 to check. Group by block in SQL if that happens.
+    each: only the best few hundred squares of every country, or one country could fill all the rows."""
+    few = f"qualify row_number() over (partition by country order by {score(w)} desc) <= {ROWS // 20}" if each else ""
+    r = bq(f"select id, country, {','.join(COLS)} from {table} {where(countries, box) or 'where true'} {few} order by {score(w)} desc limit {ROWS}")
+    return [int(x[0]) for x in r], unpack([x[2:] for x in r]), np.array([int(x[1] or 0) for x in r])
 
 
-def apart(points, seen, n):
-    """Positions of the first n points more than 5 km from each other and from the seen ones."""
-    free, out = np.ones(len(points), bool), []
+def apart(points, seen, n, group=None, each=None, had=()):
+    """Positions of the first n points more than 5 km from each other and from the seen ones.
+    each: at most this many from one group (a country), counting the ones it already had."""
+    free, out, count = np.ones(len(points), bool), [], Counter(had)
+    for g in [g for g in count if each and count[g] >= each]:
+        free &= group != g
     for p in seen:
         free &= km(p, points) > NEAR_KM
     while free.any() and len(out) < n:
@@ -117,6 +134,10 @@ def apart(points, seen, n):
         out.append(i)
         free &= km(points[i], points) > NEAR_KM
         free[i] = False
+        if each:
+            count[group[i]] += 1
+            if count[group[i]] >= each:
+                free &= group != group[i]
     return out
 
 
@@ -126,19 +147,22 @@ def background(countries, n=4000, seed=0, table=TABLE):
     return unpack(r)
 
 
-def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_: None, table=TABLE, after=lambda *_: None, want=SHOWN):
+def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_: None, table=TABLE, after=lambda *_: None, want=SHOWN, each=None, box=()):
     """good: changes of the examples in steps. Returns places with a yes, best first, and every check made.
     after(places, checks) is called at the end of each round, so a page can show what is there so far.
-    It stops once it has found as many as want. Every round checks 20, so there can be more."""
+    It stops once it has found as many as want. Every round checks 20, so there can be more.
+    each: at most this many places from one country. box: west, south, east, north limits."""
     t0 = time.time()
     good, bad, base = [np.asarray(g, "f8") for g in good], [], background(countries, seed=seed, table=table)
     seen, checks = [tuple(p) for p in spots_known], []
     ex = ThreadPoolExecutor(2 * SHOWN)  # twice as many as a round needs, in case some are still stuck in the one before
     for k in range(ROUNDS):
         t = time.time()
-        ids, v = top(fit(good, bad, base), countries, table)
+        ids, v, land = top(fit(good, bad, base), countries, table, each, box)
         p = spots(ids)
-        pick = apart(p, seen, SHOWN)
+        ok = inside(p, box)
+        ids, v, land, p = [i for i, k in zip(ids, ok) if k], v[ok], land[ok], p[ok]
+        pick = apart(p, seen, SHOWN, land, each, [c["country"] for c in checks if c["answer"] == "yes"])
         t1 = time.time()
         says = {i: dict(answer="error", change="too slow", cost=0) for i in pick}
         jobs = {ex.submit(agent.check, p[i][0], p[i][1], what, lookalikes): i for i in pick}
@@ -149,7 +173,7 @@ def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_
                 says[jobs[job]]["change"] = str(e)[:80]
         for i, s in says.items():
             seen.append(tuple(p[i]))
-            checks.append(dict(id=ids[i], lon=p[i][0], lat=p[i][1], round=k, answer=s["answer"], change=s["change"], cost=s["cost"], v=v[i]))
+            checks.append(dict(id=ids[i], country=land[i], lon=p[i][0], lat=p[i][1], round=k, answer=s["answer"], change=s["change"], cost=s["cost"], v=v[i]))
             if s["answer"] in ("yes", "no"):
                 (good if s["answer"] == "yes" else bad).append(v[i])
         n = sum(c["answer"] == "yes" for c in checks)
