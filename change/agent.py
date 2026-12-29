@@ -20,12 +20,19 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT + "/poc/change-search")  # ponytail: shares the tested picture check, move it here in phase 3
-from judge import MODEL, PRICE, PROJECT, fetch, judge, token  # noqa: E402
+from judge import ASK, MODEL, PRICE, PROJECT, fetch, judge, token  # noqa: E402
 
 BEFORE, AFTER = 2018, 2025
 WANT, TRY, NEAR_KM = 8, 40, 5  # examples to collect, places to check at most, least distance between two examples
+TILES, PER_TILE = 100, 4  # embedding tiles (82 km) to read at most, places to check from each
+# OpenStreetMap numbers things in the order they are added. These were reached in mid-2018, so anything lower is too old to be new.
+FIRST_WAY, FIRST_REL = 600_000_000, 8_300_000
 OVERPASS = "https://overpass-api.de/api/interpreter"
 INDEX = ROOT + "/poc/change-search/data/aef_index.parquet"
+
+# Examples steer the whole search, so they must be new, not an old one that grew. There are plenty of places to pick from.
+STRICT = ASK + '''
+Answer "yes" only if it is clearly this kind of thing and it is new. If one was already there, in the box or joined to it, and it only grew, filled with water, dried out or looks different, answer no.'''
 
 STR, NUM = {"type": "STRING"}, {"type": "NUMBER"}
 
@@ -104,14 +111,15 @@ def km(a, b):
 
 
 def mapped(spec):
-    """Places on OpenStreetMap with these tags, at least 150 m across. Dated after 2018 first, then the newest map entries."""
+    """Places on OpenStreetMap with these tags, at least 150 m across, added since mid-2018 or dated after 2018."""
     sets = ["".join(f'["{p["key"]}"="{p["value"]}"]' for p in s) for s in spec["tags"]]
     zones = spec["countries"][:6] or spec["example_countries"][:4]
-    jobs = []
-    for z in zones:
-        area = f'area["ISO3166-1"="{z}"][admin_level=2]->.a;'
-        jobs.append(f'[out:json][timeout:30];{area}(' + "".join(f'wr{s}["start_date"~"^(2019|202[0-5])"](area.a);' for s in sets) + ");out tags bb 300;")
-        jobs.append(f'[out:json][timeout:30];{area}(' + "".join(f"wr{s}(area.a);" for s in sets) + ");out tags bb 6000;")
+    if not sets:
+        return []
+    # the server returns the lowest numbers first, so old entries must be left out in the query or they fill the limit
+    jobs = [f'[out:json][timeout:40];area["ISO3166-1"="{z}"][admin_level=2]->.a;(' + "".join(
+        f'way{s}(area.a)(if:id()>{FIRST_WAY});rel{s}(area.a)(if:id()>{FIRST_REL});wr{s}["start_date"~"^(2019|202[0-5])"](area.a);'
+        for s in sets) + ");out tags bb 20000;" for z in zones]
     out = {}
     with ThreadPoolExecutor(2) as ex:  # the public server allows two at a time
         for e in (e for r in ex.map(overpass, jobs) for e in r if "bounds" in e):
@@ -121,94 +129,86 @@ def mapped(spec):
             if across < 150 or (year and int(year[0]) <= BEFORE):
                 continue
             out[e["type"], e["id"]] = dict(name=t.get("name", ""), lon=(b["minlon"] + b["maxlon"]) / 2, lat=(b["minlat"] + b["maxlat"]) / 2,
-                                           across=across, year=year and int(year[0]), id=e["id"],
+                                           across=across, year=year and int(year[0]),
+                                           # half of the inner 60% of its box, in m
+                                           half=(300 * km((b["minlon"], b["minlat"]), (b["maxlon"], b["minlat"])),
+                                                 300 * km((b["minlon"], b["minlat"]), (b["minlon"], b["maxlat"]))),
                                            source=f"https://www.openstreetmap.org/{e['type']}/{e['id']}")
-    return sorted(out.values(), key=lambda p: (p["year"] is None, -p["id"]))
+    return list(out.values())
 
 
-class Embeddings:
-    """AlphaEarth vectors at points, read from Google's public files. BigQuery does this once the table is loaded."""
+def changed(places):
+    """Move each place to the 320 m square that changed most inside it, and add its AlphaEarth vectors for both years.
+    Reads Google's public files, starting with the tiles that hold the most places. BigQuery does this once the table is loaded."""
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+    import rasterio
+    from rasterio.warp import transform
+    lon, lat = np.array([p["lon"] for p in places]), np.array([p["lat"] for p in places])
+    t = pq.read_table(INDEX, columns=["path", "year", "crs", "utm_west", "utm_south", "wgs84_west", "wgs84_south", "wgs84_east", "wgs84_north"])
+    f = pc.field
+    t = t.filter(f("year").isin([BEFORE, AFTER]) & (f("wgs84_west") <= lon.max()) & (f("wgs84_east") >= lon.min())
+                 & (f("wgs84_south") <= lat.max()) & (f("wgs84_north") >= lat.min()))
+    tiles, taken = {}, np.zeros(len(places), bool)
+    for q in t.to_pylist():
+        tiles.setdefault((q["crs"], q["utm_west"], q["utm_south"]), {})[q["year"]] = q
+    jobs = []
+    for (crs, west, south), q in tiles.items():
+        if len(q) < 2:
+            continue
+        b = q[AFTER]
+        n = np.flatnonzero(~taken & (lon >= b["wgs84_west"]) & (lon <= b["wgs84_east"]) & (lat >= b["wgs84_south"]) & (lat <= b["wgs84_north"]))
+        if len(n):
+            x, y = map(np.array, transform("EPSG:4326", crs, lon[n], lat[n]))
+            x, y = (x - west) / 320, (y - south) / 320
+            ok = (x >= 0) & (x < 256) & (y >= 0) & (y < 256)
+            taken[n[ok]] = True
+            if ok.any():
+                jobs.append((crs, west, south, q, list(zip(n[ok], x[ok], y[ok]))))
+    jobs.sort(key=lambda j: -sum(20 if places[n]["year"] or not places[n]["source"] else 1 for n, _, _ in j[4]))
 
-    def __init__(self):
-        import pyarrow.compute as pc
-        import pyarrow.parquet as pq
-        cols = ["path", "year", "crs", "utm_west", "utm_south", "wgs84_west", "wgs84_south", "wgs84_east", "wgs84_north"]
-        t = pq.read_table(INDEX, columns=cols)
-        t = t.filter(pc.or_(pc.equal(t["year"], BEFORE), pc.equal(t["year"], AFTER)))
-        self.t = {c: t[c].to_numpy(zero_copy_only=False) for c in cols}
+    def read(q):
+        with rasterio.open("/vsicurl/" + q["path"].replace("gs://", "https://storage.googleapis.com/"), overview_level=4) as ds:
+            assert ds.transform.e > 0  # rows run south to north
+            a = ds.read()
+        v = (a / np.float32(127.5)) ** 2 * np.sign(a)
+        return np.where((a == -128).any(0), np.nan, v / np.maximum(np.linalg.norm(v, axis=0), 1e-9))
 
-    def files(self, lon, lat):
-        """The two files that hold this point, one per year, or None."""
-        from rasterio.warp import transform
-        t = self.t
-        out = {}
-        for i in np.flatnonzero((t["wgs84_west"] <= lon) & (t["wgs84_east"] >= lon) & (t["wgs84_south"] <= lat) & (t["wgs84_north"] >= lat)):
-            x, y = transform("EPSG:4326", t["crs"][i], [lon], [lat])
-            c, r = (x[0] - t["utm_west"][i]) / 320, (y[0] - t["utm_south"][i]) / 320
-            if 0 <= c < 256 and 0 <= r < 256:
-                out[int(t["year"][i])] = (t["path"][i], int(r), int(c))
-        return out if len(out) == 2 else None
-
-    def changes(self, points):
-        """Unit vectors for both years at each point, NaN where there is no data. Rows in the files run south to north."""
-        import rasterio
-        want = {}
-        for n, (lon, lat) in enumerate(points):
-            for y, (path, r, c) in (self.files(lon, lat) or {}).items():
-                want.setdefault(path, []).append((n, y == AFTER, r, c))
-        out = np.full((len(points), 2, 64), np.nan, "f4")
-
-        def read(item):
-            path, cells = item
-            with rasterio.open("/vsicurl/" + path.replace("gs://", "https://storage.googleapis.com/"), overview_level=4) as ds:
-                assert ds.transform.e > 0
-                a = ds.read()
-            for n, after, r, c in cells:
-                v = a[:, r, c].astype("f4")
-                if (v != -128).all():
-                    v = (v / 127.5) ** 2 * np.sign(v)
-                    out[n, int(after)] = v / np.linalg.norm(v)
-        with ThreadPoolExecutor(24) as ex:
-            list(ex.map(read, want.items()))
-        return out
+    def one(job):
+        crs, west, south, q, rows = job
+        e0, e1 = read(q[BEFORE]), read(q[AFTER])
+        size = np.nan_to_num(np.linalg.norm(e1 - e0, axis=0), nan=-1)
+        out = []
+        for n, x, y in rows:
+            hx, hy = (h / 320 for h in places[n]["half"])
+            c0, r0 = int(max(x - hx, 0)), int(max(y - hy, 0))
+            box = size[r0:int(min(y + hy, 255)) + 1, c0:int(min(x + hx, 255)) + 1]
+            r, c = np.unravel_index(box.argmax(), box.shape)
+            r, c = r + r0, c + c0
+            if size[r, c] >= 0:
+                (u,), (v,) = transform(crs, "EPSG:4326", [west + (c + .5) * 320], [south + (r + .5) * 320])
+                out.append(dict(places[n], lon=u, lat=v, change=float(size[r, c]), vector=np.stack([e0[:, r, c], e1[:, r, c]])))
+        best = []
+        for p in sorted(out, key=lambda p: -p["change"]):
+            if len(best) < PER_TILE and all(km((p["lon"], p["lat"]), (o["lon"], o["lat"])) > NEAR_KM for o in best):
+                best.append(p)
+        return best
+    with ThreadPoolExecutor(12) as ex:
+        return sorted((p for r in ex.map(one, jobs[:TILES]) for p in r), key=lambda p: -p["change"])
 
 
-def examples(spec, vectors=None, log=lambda *_: None):
+def examples(spec, log=lambda *_: None):
     """Up to WANT places where it really appeared, each with a "yes" from the picture check."""
     t0 = time.time()
     osm = mapped(spec)
     log(f"{len(osm)} on the map, {sum(p['year'] is not None for p in osm)} dated after 2018, {len(spec['known'])} from Gemini", time.time() - t0)
-    known = []
-    for p in spec["known"]:  # Gemini's coordinates are rough, so move to the nearest mapped one
-        near = min(osm, key=lambda q: km((p["lon"], p["lat"]), (q["lon"], q["lat"])), default=None)
-        if near and km((p["lon"], p["lat"]), (near["lon"], near["lat"])) < 8:
-            known.append(dict(near, name=near["name"] or p["name"]))
-        else:
-            known.append(dict(p, source="", year=None))
-    dated, rest = [p for p in osm if p["year"]], [p for p in osm if not p["year"]]
-    rng = np.random.default_rng(0)
-    big = sorted(rest, key=lambda p: -p["across"])[:60]
-    new = rest[:60]
-    some = [rest[i] for i in rng.permutation(len(rest))[:40]]
-
-    def apart(rows):
-        out = []
-        for p in rows:
-            if all(km((p["lon"], p["lat"]), (q["lon"], q["lat"])) > NEAR_KM for q in out):
-                out.append(p)
-        return out
-    pool = apart(known + dated[:60] + new + big + some)
-    vectors = vectors or Embeddings()
-    v = vectors.changes([(p["lon"], p["lat"]) for p in pool])
-    size = np.nan_to_num(np.linalg.norm(v[:, 1] - v[:, 0], axis=1), nan=-1)
-    for p, s, e in zip(pool, size, v):
-        p.update(change=float(s), vector=e)
-    # AlphaEarth decides the order: what changed most is most likely to be new
-    pool = sorted((p for p in pool if p["change"] >= 0), key=lambda p: -p["change"])[:TRY]
+    # Gemini's coordinates are rough, so look up to 3 km around them for the square that changed most
+    places = osm + [dict(p, source="", year=None, across=0, half=(3000, 3000)) for p in spec["known"]]
+    pool = changed(places)[:TRY] if places else []
     log(f"{len(pool)} places to check", time.time() - t0)
     good, bad, cost = [], [], 0.0
     ex = ThreadPoolExecutor(16)
-    jobs = {ex.submit(judge, p["lon"], p["lat"], spec["what"], BEFORE, AFTER): p for p in pool}
+    jobs = {ex.submit(judge, p["lon"], p["lat"], spec["what"], BEFORE, AFTER, STRICT, "new_"): p for p in pool}
     for j in as_completed(jobs):
         if j.exception():
             continue
