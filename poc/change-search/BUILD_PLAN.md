@@ -254,9 +254,9 @@ A new "What changed" tab beside "Find places", opened by default once phase 6 is
 Tell people plainly that the app makes mistakes. Show these lines next to the results, not only on an about page:
 
 - Every result list, including saved and shared ones: "Found by AI from satellite data. Some results will be wrong. Nobody has checked these places on the ground."
-- Lists with a later start year, as well: "Dates are approximate. In our tests about 3 in 10 were wrong."
+- Lists with a later start year, as well: "Dates are approximate, with above 70% accuracy in our tests."
 
-Update the second line if a later test gives a different number. This matters most for gold mining, where a wrong label could accuse someone.
+The 70% is from `since_test.py`: 86 of 120 places right, or 72%. It covers dates only, not whether the change is real. Update the line if a later test gives a different number. This matters most for gold mining, where a wrong label could accuse someone.
 
 It must work on a phone, by keyboard and with a screen reader. The slider needs a plain "2018 / 2025" switch as well.
 
