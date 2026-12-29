@@ -306,6 +306,38 @@ Not tested: forest cleared for farming, growing cities, and questions with no co
 
 Spending for the month is about $12.50: at least $6.90 on Gemini, and 2.08 TB in BigQuery, which is about $5.60 after the free 1 TiB. This is worked out from usage, not read from a bill.
 
+### Second try, December 29, 2026: a better picture check, but reservoirs still fail
+
+Gemini no longer answers yes or no. It describes the box, then picks what appeared from a list: the thing asked for, its look-alikes, "something else", "nothing new" or "too unclear". It sees the middle 1.3 km instead of 2.5 km. The marks were set first: at least 80% of accepted places right, and at least 80% of real reservoirs or 90% of real mines and solar farms kept.
+
+| Places already graded | Accepted places that are right | Real ones kept |
+|---|---|---|
+| Reservoirs, Brazil, used to choose between two versions | 97%, was 82% | 90% |
+| Reservoirs, rest of South America | 83%, was 33% | 100% |
+| Solar farms, 40 places | 100% | 100% |
+| Gold mines, first 40 places | 97% | 74%. **Fail** |
+| Gold mines, the other 60, after the fix below | 98% | 97% |
+
+Gold failed first because the agent listed copper mines as a look-alike, and no picture shows which metal is mined. The agent is now told to leave out things that look the same from above.
+
+These places had all passed the old check, so this does not show how many real places the new check misses in a fresh search.
+
+Then the whole search ran in an area nothing was tuned on: Thailand, Vietnam, Laos and Cambodia, 12,238,076 squares in `change.southeast_asia`. Same mark, 16 of 20 right in 4 of 5 starts.
+
+| Examples from | Right |
+|---|---|
+| India | 20 of 20 |
+| Argentina | 18 of 20 |
+| Brazil | 6 of 16 |
+| Spain, only 3 examples | 1 of 6 |
+| Morocco | 1 of 9. 25 of its 80 checks did not run because the spending cap was reached |
+
+**Fail**, 2 of 5. One of 66 random places was called right. The wrong places are now mostly existing lakes and rivers that got bigger, plus pits and basins that are hard to name. Counting those as right would give 20, 19, 12 of 16, 3 of 6 and 2 of 9, which still fails.
+
+The three weak starts found few reservoirs at all: 1 to 7 of each 20 places checked passed in most rounds. So the picture check is no longer the main problem. Examples from another part of the world do not always describe what a reservoir looks like here. All five starts used faraway examples. The real product looks for examples inside the area asked about, and that has not been tested here.
+
+This cost about $3: $2.89 for 717 picture checks, and about 11 cents in BigQuery.
+
 ## Phase 3: the service
 
 A small FastAPI service in `change/`, on Cloud Run, scaling to zero.

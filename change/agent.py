@@ -21,7 +21,7 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT + "/poc/change-search")  # ponytail: shares the tested picture check, move it here in phase 3
-from judge import ASK, MODEL, PRICE, PROJECT, fetch, judge, token  # noqa: E402
+from judge import MODEL, PRICE, PROJECT, fetch, judge, token  # noqa: E402
 
 BEFORE, AFTER = 2018, 2025
 WANT, TRY, NEAR_KM = 8, 40, 5  # examples to collect, places to check at most, least distance between two examples
@@ -30,18 +30,6 @@ TILES, PER_TILE = 100, 4  # embedding tiles (82 km) to read at most, places to c
 FIRST_WAY, FIRST_REL = 600_000_000, 8_300_000
 OVERPASS = "https://overpass-api.de/api/interpreter"
 INDEX = ROOT + "/poc/change-search/data/aef_index.parquet"
-
-# Examples steer the whole search, so they must be new, not an old one that grew. There are plenty of places to pick from.
-STRICT = ASK + '''
-Answer "yes" only if it is clearly this kind of thing and it is new. If one was already there, in the box or joined to it, and it only grew, filled with water, dried out or looks different, answer no.'''
-
-
-def check(lon, lat, what, lookalikes):
-    """Did it appear here? Without naming the look-alikes, fish ponds, quarry pits and flooded plains all pass as reservoirs."""
-    not_it = ", ".join(lookalikes).replace("{", "").replace("}", "")
-    ask = STRICT + (f"\nThese do not count, answer no for them: {not_it}." if not_it else "")
-    return judge(lon, lat, what, BEFORE, AFTER, ask, f"not{hashlib.md5(not_it.encode()).hexdigest()[:8]}_")
-
 
 STR, NUM = {"type": "STRING"}, {"type": "NUMBER"}
 
@@ -52,6 +40,25 @@ def arr(items):
 
 def obj(**props):
     return {"type": "OBJECT", "properties": props, "required": list(props), "propertyOrdering": list(props)}
+
+
+NAME = """These are two satellite pictures of the same place, {wide} km wide. The first is from {{a}}, the second from {{b}}. The yellow box is 320 m wide.
+before: what was in the box in the first picture.
+after: what is in the box in the second picture. Describe its outline, any walls, rows or repeated shapes, and what surrounds it, then say what kind of thing it is, as exactly as you can.
+kind: what appeared in the box, or covering part of it, between the two dates. Pick the one that fits best, even if another is close.
+Use the whole picture, because what is around the box often shows what the thing is.
+Pick "nothing new" if it was already there in the first picture, in the box or joined to it, and it only grew, filled with water, dried out or looks different. Colours can differ because of light, season and crops.
+Pick "something else" if none of the names is right. Pick "too unclear" only when the pictures are too cloudy or blurred to tell."""
+
+
+def check(lon, lat, what, lookalikes, near=True):
+    """What appeared here? Gemini picks from a list of names. Asked yes or no instead, it accepted fish ponds as reservoirs."""
+    names = sorted({what, *lookalikes}) + ["something else", "nothing new", "too unclear"]
+    schema = obj(before=STR, after=STR, kind={"type": "STRING", "enum": names})
+    ask = NAME.format(wide=1.3 if near else 2.5)
+    tag = hashlib.md5(json.dumps([ask, names]).encode()).hexdigest()[:8]
+    r = judge(lon, lat, what, BEFORE, AFTER, ask, f"name{tag}_", schema, near)
+    return dict(r, change=r["after"], answer={what: "yes", "too unclear": "unsure"}.get(r["kind"], "no"))
 
 
 SCHEMA = obj(
@@ -73,7 +80,7 @@ decision:
 message: for "ask", one short question. For "refuse", one plain sentence saying why. Otherwise empty.
 options: for "ask", 2 to 4 short answers. Otherwise empty.
 what: the thing to look for as a singular phrase with "a" or "an", such as "a solar farm".
-lookalikes: 3 to 6 other things that could be mistaken for it in a satellite picture and are not what they asked for, each a short plural phrase. Include natural ones if there are any. Never list a kind of the thing itself.
+lookalikes: 3 to 6 other things that could be mistaken for it in a satellite picture and are not what they asked for, each a short plural phrase. Include natural ones if there are any. Never list a kind of the thing itself, or something that looks the same from above, such as a copper mine for a gold mine.
 title: a short, clean title, such as "New solar farms in Chile". No personal details from the question.
 countries: two-letter ISO codes of the area asked for. Empty means the whole world.
 example_countries: if countries is empty, 4 countries where this has happened often since 2018. Otherwise empty.

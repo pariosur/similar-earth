@@ -4,7 +4,7 @@ Usage: load.py step               once: the step size used to store changes as w
        load.py build AREA [ZONE]  write parquet files under change/data/AREA/, picks up where it stopped
        load.py send AREA [ZONES]  load them into change.AREA, safe to run again
        load.py sample AREA        make change.AREA_sample
-AREA is south_america or world.
+AREA is south_america, southeast_asia (Thailand, Vietnam, Laos and Cambodia, to test on an area nothing was tuned on) or world.
 
 id = zone * 2^40 + row * 2^20 + column, with 100 added to southern zones. Rows and columns count 320 m squares from the
 zone's origin. c0 to c7 hold 8 numbers each, one byte per number, first number lowest, stored as value + 128.
@@ -38,6 +38,7 @@ PROJECT, DATASET = "tierra-ai", "change"
 BEFORE, AFTER = 2018, 2025
 N, CELL = 256, 320  # squares on one side of a file, metres on one side of a square
 FINE = 0.001  # degrees, the grid used to look up countries
+BOX = {"south_america": (-82, -56, -34, 13), "southeast_asia": (97, 5, 110, 24)}  # west, south, east, north
 CHUNK = 64  # files per year in one parquet file, about 4 million rows
 READERS = 24
 
@@ -78,8 +79,9 @@ def pairs(area):
     t = pq.read_table(get(INDEX), columns=cols)
     f = pc.field
     keep = f("year").isin([BEFORE, AFTER])
-    if area == "south_america":
-        keep = keep & (f("wgs84_west") < -34) & (f("wgs84_east") > -82) & (f("wgs84_south") < 13) & (f("wgs84_north") > -56)
+    if area in BOX:
+        w, s, e, n = BOX[area]
+        keep = keep & (f("wgs84_west") < e) & (f("wgs84_east") > w) & (f("wgs84_south") < n) & (f("wgs84_north") > s)
     out = {}
     for r in t.filter(keep).to_pylist():
         out.setdefault((r["crs"], r["utm_west"], r["utm_south"]), {})[r["year"]] = r
@@ -184,7 +186,8 @@ def build(area, only=None):
     json.dump(names, open(HERE + "countries.json", "w"), ensure_ascii=False)
     land = (p, i, shapely.STRtree(p))
     # Natural Earth counts French Guiana as France, and the box around South America holds no other part of it
-    wanted = None if area == "world" else [n["id"] for n in names if n["continent"] == "South America" or n["a2"] == "FR"]
+    wanted = {"world": None, "south_america": [n["id"] for n in names if n["continent"] == "South America" or n["a2"] == "FR"],
+              "southeast_asia": [n["id"] for n in names if n["a2"] in ("TH", "VN", "LA", "KH")]}[area]
     both, zones = pairs(area), {}
     for k in sorted(both):
         zones.setdefault(both[k][AFTER]["utm_zone"], []).append(both[k])

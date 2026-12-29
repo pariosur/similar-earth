@@ -97,14 +97,15 @@ def spent():
     return sum(json.load(open(ROOT + f))["cost"] for f in os.listdir(ROOT) if f.startswith("answer_") and f.endswith(".json"))
 
 
-def judge(lon, lat, what, a=2018, b=2024, ask=ASK, tag=""):
+def judge(lon, lat, what, a=2018, b=2024, ask=ASK, tag="", schema=SCHEMA, near=False):
+    """near shows the middle 1.3 km instead of 2.5 km."""
     with lock:
         place = places[f"{lon:.4f}_{lat:.4f}"]
     with place:  # two searches can ask about the same place at once
-        return _judge(lon, lat, what, a, b, ask, tag)
+        return _judge(lon, lat, what, a, b, ask, tag, schema, near)
 
 
-def _judge(lon, lat, what, a, b, ask, tag):
+def _judge(lon, lat, what, a, b, ask, tag, schema, near):
     if (a, b) != (2018, 2024) or ask != ASK:  # the first answers were saved without their years
         tag = f"{tag}{a}-{b}_"
     f = f"{ROOT}answer_{MODEL}_{tag}{what.replace(' ', '-')}_{lon:.4f}_{lat:.4f}.json"
@@ -113,14 +114,15 @@ def _judge(lon, lat, what, a, b, ask, tag):
     parts = []
     for y in (a, b):
         buf = io.BytesIO()
-        picture(lon, lat, y).save(buf, "PNG")
+        im = picture(lon, lat, y)
+        (im.crop((192, 192, 576, 576)).resize((768, 768), Image.LANCZOS) if near else im).save(buf, "PNG")
         parts.append({"inlineData": {"mimeType": "image/png", "data": base64.b64encode(buf.getvalue()).decode()}})
     if bill[0] > MAX_DOLLARS:
         raise RuntimeError("spending cap reached")
     t = time.time()
     r = fetch(f"https://aiplatform.googleapis.com/v1/projects/{PROJECT}/locations/global/publishers/google/models/{MODEL}:generateContent",
               {"contents": [{"role": "user", "parts": parts + [{"text": ask.format(a=a, b=b, what=what)}]}],
-               "generationConfig": {"responseMimeType": "application/json", "responseSchema": SCHEMA, "temperature": 0}},
+               "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "temperature": 0}},
               {"Authorization": "Bearer " + token("gcp"), "x-goog-user-project": PROJECT})
     u = r["usageMetadata"]
     out = json.loads(r["candidates"][0]["content"]["parts"][-1]["text"])

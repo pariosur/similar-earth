@@ -1,6 +1,6 @@
 """Run the whole search for three changes in South America, 5 starts each, and save what it would show.
 
-Usage: test_accuracy.py run gold|solar|reservoir|reservoir_rest
+Usage: test_accuracy.py run gold|solar|reservoir|reservoir_rest|reservoir_asia
        test_accuracy.py sheets KIND    pictures to grade blind: the results mixed with as many random changed places
        test_accuracy.py grade KIND 3,7,12    numbers that are right, all others wrong. Prints the score of each start
 The examples come from agent.py runs saved in poc/change-search/data/out. At least two starts use another continent.
@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 import search as S
+import judge
 
 OUT = S.HERE + "/../poc/change-search/data/out/"
 AREA = [c["a2"] for c in S.COUNTRIES if c["continent"] == "South America" and c["a2"]] + ["FR"]
@@ -23,8 +24,10 @@ CASES = {
     "reservoir": ("a reservoir", ["BR"], ["reservoirs-in-brazil", "reservoirs-in-argentina", "reservoirs-in-spain", "reservoirs-in-morocco", "reservoirs-in-india"]),
 }
 CASES["reservoir_rest"] = ("a reservoir", [a for a in AREA if a != "BR"], CASES["reservoir"][2])  # nothing was tuned on this area
+CASES["reservoir_asia"] = ("a reservoir", ["TH", "VN", "LA", "KH"], CASES["reservoir"][2])  # chosen before the naming check had been tried there
+TABLE = {"reservoir_asia": "change.southeast_asia"}
 ASKED = {"gold": "new gold mines in South America", "solar": "new solar farms in South America", "reservoir": "new reservoirs in Brazil",
-         "reservoir_rest": "new reservoirs in South America"}
+         "reservoir_rest": "new reservoirs in South America", "reservoir_asia": "new reservoirs in Thailand, Vietnam, Laos and Cambodia"}
 
 
 def one(kind, start, lookalikes, log):
@@ -32,7 +35,7 @@ def one(kind, start, lookalikes, log):
     e = json.load(open(f"{OUT}agent_new-{start}.json"))["good"]
     good = [(np.array(p["vector"][1]) - np.array(p["vector"][0])) / S.STEP for p in e]
     t = time.time()
-    found, checks = S.search(what, lookalikes, area, good, [(p["lon"], p["lat"]) for p in e], log=lambda m: log(f"{start:24} {m}"))
+    found, checks = S.search(what, lookalikes, area, good, [(p["lon"], p["lat"]) for p in e], log=lambda m: log(f"{start:24} {m}"), table=TABLE.get(kind, S.TABLE))
     for c in checks:
         c["v"] = None
     return dict(start=start, examples=len(e), seconds=time.time() - t, found=[{k: c[k] for k in ("lon", "lat", "change", "round")} for c in found],
@@ -42,7 +45,8 @@ def one(kind, start, lookalikes, log):
 def run(kind):
     like = S.agent.understand(ASKED[kind])["lookalikes"]
     print(kind, "is not", like, flush=True)
-    with ThreadPoolExecutor(2) as ex:
+    judge.MAX_DOLLARS = 1.4
+    with ThreadPoolExecutor(3) as ex:
         r = list(ex.map(lambda s: one(kind, s, like, lambda m: print(m, flush=True)), CASES[kind][2]))
     json.dump(r, open(f"{OUT}accuracy_{kind}.json", "w"))
     for x in r:
@@ -61,7 +65,7 @@ def sheets(kind, across=6, down=4, side=290):  # shows the middle 1.3 km. The fu
             if not spots or S.km((f["lon"], f["lat"]), spots).min() > 1:  # several starts find the same place
                 spots.append((f["lon"], f["lat"]))
     n = len(spots)
-    ids = [int(r[0]) for r in S.bq(f"select id from {S.TABLE}_sample {S.where(CASES[kind][1])} order by farm_fingerprint(concat(cast(id as string), 'grade')) limit {n}")]
+    ids = [int(r[0]) for r in S.bq(f"select id from {TABLE.get(kind, S.TABLE)}_sample {S.where(CASES[kind][1])} order by farm_fingerprint(concat(cast(id as string), 'grade')) limit {n}")]
     spots += [tuple(p) for p in S.spots(ids)]
     order = np.random.default_rng(11).permutation(len(spots))
     key = [dict(lon=spots[i][0], lat=spots[i][1], found=bool(i < n)) for i in order]

@@ -125,15 +125,15 @@ def background(countries, n=4000, seed=0, table=TABLE):
     return unpack(r)
 
 
-def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_: None):
+def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_: None, table=TABLE):
     """good: changes of the examples in steps. Returns places with a yes, best first, and every check made."""
     t0 = time.time()
-    good, bad, base = [np.asarray(g, "f8") for g in good], [], background(countries, seed=seed)
+    good, bad, base = [np.asarray(g, "f8") for g in good], [], background(countries, seed=seed, table=table)
     seen, checks = [tuple(p) for p in spots_known], []
     with ThreadPoolExecutor(20) as ex:
         for k in range(ROUNDS):
             t = time.time()
-            ids, v = top(fit(good, bad, base), countries)
+            ids, v = top(fit(good, bad, base), countries, table)
             p = spots(ids)
             pick = apart(p, seen, SHOWN)
             t1 = time.time()
