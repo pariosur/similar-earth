@@ -14,7 +14,7 @@ Question
   → 20 checked places, saved for the next person
 ```
 
-The first version covers South America. The build has six phases. Phases 1 and 2 test the parts that are still unproven, and each has a pass mark. If one fails, stop and talk to Pablo before building further.
+The app covers the whole world at launch. South America is loaded first, only as a check on accuracy before paying the time and money to load the rest. The build has six phases. Phases 1 and 2 test the parts that are still unproven, and each has a pass mark. If one fails, stop and talk to Pablo before building further.
 
 ## What the tests showed
 
@@ -28,6 +28,18 @@ Everything below comes from two regions: Madre de Dios in Peru (gold mines) and 
 | Can an agent find its own examples? | Yes, for solar in Spain. It returned 25 places in 8 minutes: 21 are on the solar map and 3 more are clearly solar in the pictures. | `agent_case.py` |
 | Can Gemini do the checking? | Yes. It did as well as the map. Mines: 20 of 20 right in all 5 runs. Solar: about 18 of 20 after looking at the pictures. | `gemini_loop.py`, `judge.py` |
 | Is BigQuery fast enough? | Yes, once the numbers are packed 8 to a column. 155 million rows took 0.7 seconds. The first layout took 15 seconds. | `bq_speed.py` |
+
+### Can a cheaper model do the checking?
+
+Same places and pictures, graded against the maps. The mark was set first: within 3 points of Flash in both regions.
+
+| Model | Spain | Peru | Cost per 100 checks |
+|---|---|---|---|
+| Gemini 3.8 Flash | 75.0% | 91.6% | $0.29, doubling on January 1 |
+| Gemini 3.5 Flash-Lite | 75.0% | 87.3% | about $0.08, price to be confirmed |
+| Gemini 3.1 Flash-Lite | 73.1% | 84.4% | $0.06 |
+
+The Spain scores look low because the solar map misses real farms. Both Lite models fail in Peru: they call forest clearings mines. In the full loop with 3.5 Flash-Lite, 4 of the 5 Peru starts still ended well, but one was led astray and ended with 8 of 20 right. Use Flash. As part of phase 1, try Lite again with the look-alikes named in the question ("a farm clearing is not a mine"). If cost becomes a problem later, test a decision model such as Jev, which answers yes or no without writing text.
 
 What these numbers do not cover:
 
@@ -43,12 +55,12 @@ What these numbers do not cover:
 
 | Decision | Choice | Why |
 |---|---|---|
-| First area | South America | It holds the mining case, it has a mining map and a solar map to grade against, and it is small enough to store in full. |
+| Area | The world, with South America loaded first | Accuracy has only been tested in two regions. One continent with a mining map and a solar map to grade against is a cheap way to find problems early. |
 | Years | 2018 and 2025 only | 2025 is the newest AlphaEarth year. Each pair of years needs its own table. |
 | Square size | 320 m | It matched 80 m once look-alikes were removed, with 16 times less data. |
-| What is stored | Every land square | About 174 million rows. Nothing subtle is dropped. The "10% that changed most" cut is only needed for a world table. |
+| What is stored | Every land square, plus a small copy with the 10% that changed most | The full table serves any search with a place in it, and reads only those countries. The small copy serves "anywhere in the world" searches, which would cost about $0.63 per round on the full table. |
 | Where it runs | A new Python service on Cloud Run, with Firestore for saved searches | Costs close to nothing when idle, needs no key file on the server, and does not touch the current app. |
-| Models | Gemini for the agent and the checks | It passed the checking test, and it fits the Google story. |
+| Models | Gemini for the agent, Gemini 3.8 Flash for the checks | Flash passed the checking test. Flash-Lite did not, see below. |
 | Current app | Stays as it is | Change search is a new tab. The heatmaps and place search keep working. |
 
 Two of these are Pablo's to confirm: Cloud Run for hosting, and the daily spending limit in phase 6.
@@ -89,10 +101,9 @@ When to ask the person a question: only when different answers would lead to dif
 | Question | What the agent does |
 |---|---|
 | New gold mines in Peru | Searches |
-| New gold mines | Searches all loaded areas and says so |
+| New gold mines | Searches the whole world and says so |
 | New mines | Asks whether they mean gold mines or any mine |
 | New coffee shops | Explains that they are too small to see |
-| New solar farms in France | Explains that only South America is loaded |
 
 Test it on three questions: new solar farms in Spain, new gold mines in Peru, and new reservoirs in Brazil. The agent never sees the grading maps. Grade the first two with the maps plus pictures, and the third with pictures.
 
@@ -100,7 +111,7 @@ Test it on three questions: new solar farms in Spain, new gold mines in Peru, an
 
 **If it fails:** try a stronger Gemini model. If that fails too, start each common change from a prepared list of examples, and use the web only for the rest.
 
-## Phase 2: load South America and check accuracy
+## Phase 2: load the data and check accuracy
 
 ### Load
 
@@ -144,6 +155,14 @@ The weights come from `fit()` in `loop.py`: a linear rule between the good and t
 
 **If examples from another country do much worse:** keep the search, but have the agent prefer examples from the area being searched.
 
+### Then load the world
+
+Only after the check passes. The same script runs on about 34,000 files per year, roughly 2 to 4 hours at the same speed. Expect about 1.5 billion rows and 110 GB, which costs about $2 a month to store. Partition or cluster by country so a search in Spain reads only Spain.
+
+Also build the small copy with the 10% that changed most, for searches with no place in them. In testing that cut dropped about 1 in 10 mine squares and 1 in 4 solar farm squares, so the page should suggest narrowing to a country for a fuller list.
+
+Check solar farms again in three places unlike the ones tested, such as India, the United States and Egypt, with the same pass mark.
+
 Grading maps: Amazon Mining Watch covers the Amazon basin only. Global Renewables Watch covers solar worldwide to mid 2024, so solar farms built after that will look like mistakes. Both maps also miss real sites. Check the "wrong" ones by eye.
 
 ## Phase 3: the service
@@ -171,7 +190,7 @@ Expected time for the rounds: 1 to 2 minutes. Fetching two new pictures took abo
 
 Show the first round's "yes" places straight away and let the list improve while the person looks around.
 
-Pictures come from Sentinel-2 through the Microsoft Planetary Computer, using the clearest May to September scene of each year. For South America, check that this season works outside the Amazon, since it was chosen for Peru and Spain. Show "Contains modified Copernicus Sentinel data 2018 and 2025" with every picture. Do not use the EOX pictures from the first report, because their licence is non-commercial.
+Pictures come from Sentinel-2 through the Microsoft Planetary Computer, using the clearest May to September scene of each year. That season suited Peru and Spain. It is winter in the far south, so pick the clearest, greenest months by region before loading the world. Show "Contains modified Copernicus Sentinel data 2018 and 2025" with every picture. Do not use the EOX pictures from the first report, because their licence is non-commercial.
 
 ## Phase 4: the page
 
@@ -182,7 +201,7 @@ A new "What changed" tab beside "Find places", opened by default once phase 6 is
 - **Working:** live steps in plain words. "Found 5 solar farms to learn from", "Checked 40 places, 26 look right".
 - **Examples:** shown with their pictures and sources. The person can remove a wrong one. The search does not wait for this.
 - **Results:** up to 20 cards, each with a before and after slider, the place name, one line from Gemini about what changed, and a "Not a solar farm" button. Each card is a pin on the map.
-- **Empty or failed:** say what happened and what to try. "We found 6 places in Uruguay. Search all of South America?"
+- **Empty or failed:** say what happened and what to try. "We found 6 places in Uruguay. Search nearby countries too?"
 
 Always say that results come from satellite data and an AI check, and that they are not confirmed on the ground. This matters most for gold mining, where a wrong label could accuse someone.
 
@@ -217,11 +236,11 @@ Estimated cost of one new search, before web research:
 
 | Part | Now | From January 1, 2027 |
 |---|---|---|
-| 5 BigQuery searches over all of South America | $0.36 | $0.36 |
-| About 100 Gemini checks | $0.29 | $0.57 |
-| **Total** | **about $0.65** | **about $0.95** |
+| 5 BigQuery searches: one country, or the world on the small copy | up to $0.35 | up to $0.35 |
+| About 100 Gemini Flash checks | $0.29 | $0.57 |
+| **Total** | **about $0.30 to $0.65** | **about $0.60 to $0.95** |
 
-Searching one country cuts the BigQuery part sharply. Stopping early cuts both. Saved searches cost almost nothing. Web research adds Google Search queries, listed at 5,000 free a month and then $14 per 1,000.
+Most countries cost a few cents or less for the BigQuery part. Stopping early cuts both. Saved searches cost almost nothing. Web research adds Google Search queries, listed at 5,000 free a month and then $14 per 1,000.
 
 Anyone on the internet can start a search, so limits come before launch:
 
@@ -232,11 +251,10 @@ Anyone on the internet can start a search, so limits come before launch:
 
 Launch steps, each needing Pablo's go-ahead: deploy the service, load the starter searches, deploy the page with the new tab hidden, test it live, then make it visible.
 
-**Done when:** a visitor can ask for a new change in South America and get checked results without help, a repeat question loads in under 2 seconds, the spending limit has been seen to work, and the phase 2 accuracy marks still hold on the live service.
+**Done when:** a visitor can ask for a new change anywhere on land and get checked results without help, a repeat question loads in under 2 seconds, the spending limit has been seen to work, and the phase 2 accuracy marks still hold on the live service.
 
 ## Not in the first version
 
-- The rest of the world. The next step would be about 34,000 files a year and a table of the 10% of squares that changed most. In testing that cut dropped about 1 in 10 mine squares and 1 in 4 solar farm squares.
 - Other years, such as "since 2021".
 - Accounts, comments and alerts.
 - Moving the current app off its server.
@@ -246,7 +264,7 @@ Launch steps, each needing Pablo's go-ahead: deploy the service, load the starte
 | Phase | Depends on | Result |
 |---|---|---|
 | 1. Agent test | Nothing | Pass or fail on the biggest risk |
-| 2. Load and accuracy | Phase 1 passing | Real numbers for a whole continent |
+| 2. Load and accuracy | Phase 1 passing | South America checked, then the world loaded |
 | 3. Service | Phase 2 passing | A search that works from the command line |
 | 4. Page | Phase 3 | A search that works in the browser |
 | 5. Knowledge base | Phase 3. Can run alongside phase 4. | Instant repeats and a home page |
