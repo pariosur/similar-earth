@@ -60,6 +60,22 @@ def window(href, lon, lat, size, band):
         return ds.read(band, window=Window(c - size // 2, r - size // 2, size, size), boundless=True, fill_value=0)
 
 
+def soften(f, lon, lat):
+    """Snow and bright sand are plain white in the ready-made picture. Then use the raw bands, with the brightness set for this place."""
+    a = np.asarray(Image.open(f + ".png"))
+    if not os.path.exists(f + ".json") or (a.max(axis=2) >= 250).mean() < .35:
+        return f + ".png"
+    if not os.path.exists(f + "_raw.png"):
+        item = fetch(PC + "stac/v1/collections/sentinel-2-l2a/items/" + json.load(open(f + ".json"))["id"])
+        b = np.stack([window(item["assets"][k]["href"], lon, lat, a.shape[0], 1) for k in ("B04", "B03", "B02")], -1).astype("f4")
+        lo, hi = np.percentile(b[b > 0], (1, 99)) if (b > 0).any() else (0, 1)
+        lo = min(lo, hi * .6)  # an even white field must not turn into noise
+        out = np.clip((b - lo) / max(hi - lo, 1), 0, 1) * 235
+        Image.fromarray(out.astype("u1")).save(part := f"{f}.{threading.get_ident()}.part.png")
+        os.replace(part, f + "_raw.png")
+    return f + "_raw.png"
+
+
 def picture(lon, lat, year, box=True):
     f = f"{ROOT}{year}_{lon:.4f}_{lat:.4f}"
     if not os.path.exists(f + ".png"):
@@ -79,7 +95,12 @@ def picture(lon, lat, year, box=True):
         json.dump(dict(id=best[1]["id"], bad=float(best[0])), open(f + ".json", "w"))
         Image.fromarray(np.moveaxis(a, 0, -1)).save(part := f"{f}.{threading.get_ident()}.part.png")  # two can want the same picture at once
         os.replace(part, f + ".png")
-    im = Image.open(f + ".png").resize((768, 768), Image.LANCZOS)
+    try:
+        best = soften(f, lon, lat)
+    except Exception as e:  # the white picture is better than none
+        print("soften failed:", repr(e)[:150], flush=True)
+        best = f + ".png"
+    im = Image.open(best).convert("RGB").resize((768, 768), Image.LANCZOS)
     if box:
         ImageDraw.Draw(im).rectangle([336, 336, 432, 432], outline="yellow", width=2)  # 320 m
     return im

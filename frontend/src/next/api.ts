@@ -8,6 +8,8 @@ export interface Place {
   warmer: number | null
   /** Probably there before the start year. */
   old?: boolean
+  /** The example it is most like, when there are several. */
+  like?: number | null
   name: string
   region: string
   country: string
@@ -31,7 +33,10 @@ export interface Saved {
   mode: 'changed' | 'looks'
   title: string
   places: number
+  since: number
   cover: string
+  /** Its place on the home page. */
+  home: number | null
 }
 
 /** The agent did not search. It asks something back, or says why it cannot. */
@@ -60,6 +65,8 @@ export const more = (id: string) => call<Search>(`/changes/${id}/more`, {})
 export const flag = (id: string, place: string) => call(`/changes/${id}/flag`, { place })
 export const near = (lat: number, lon: number) => call<Pick<Place, 'name' | 'region' | 'country'>>(`/near?lat=${lat}&lon=${lon}`)
 export const find = (q: string) => call<{ lat?: number; lon?: number }>(`/find?q=${encodeURIComponent(q)}`)
+/** A map from the first version of the app, opened as a search. */
+export const oldMap = (id: string) => call<Search>(`/old/${encodeURIComponent(id)}`)
 export const picture = (id: string, place: string, year: number) => `/changes/${id}/${place}/${year}.jpg`
 
 /** One search, asked for again every 2 seconds while it runs. */

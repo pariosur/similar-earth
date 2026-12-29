@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { useIsMobile } from '../hooks/useIsMobile'
-import { ask, find, flag, go, more, near, picture, saved, useAddress, useSearch, type Place, type Reply, type Saved, type Search } from './api'
+import { ask, find, flag, go, more, oldMap, near, picture, saved, useAddress, useSearch, type Place, type Reply, type Saved, type Search } from './api'
 import type { Dot } from './MapView'
 
 const MapView = lazy(() => import('./MapView'))
@@ -8,7 +8,7 @@ const FIRST = 2018
 const LAST = 2025
 const YEARS = Array.from({ length: LAST - FIRST }, (_, i) => FIRST + 1 + i)
 /** The year of the "before" picture. For "since 2021" that is 2020. */
-const first = (d: Search) => (d.since > FIRST ? d.since - 1 : FIRST)
+const first = (d: { since: number }) => (d.since > FIRST ? d.since - 1 : FIRST)
 const KIND = { changed: 'Changed like', looks: 'Looks like' }
 
 const at = (s: string, more: Record<string, string> = {}) => '?' + new URLSearchParams({ s, ...more })
@@ -126,15 +126,47 @@ function Answer({ error, reply, pick }: { error: string; reply: Reply | null; pi
   )
 }
 
+/** A saved search. A change shows 2018 on the left half of the picture and 2025 on the right. */
+function Tile({ x }: { x: Saved }) {
+  return (
+    <Link to={at(x.id)} className="group flex flex-col">
+      <span className="relative block overflow-hidden rounded-xl">
+        <Picture src={picture(x.id, x.cover, LAST)} alt="" className="aspect-[4/3]!" />
+        {x.mode === 'changed' && (
+          <>
+            <span className="absolute inset-0 [clip-path:inset(0_50%_0_0)]">
+              <Picture src={picture(x.id, x.cover, first(x))} alt="" className="aspect-[4/3]!" />
+            </span>
+            <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-white" />
+            <span className="year bottom-2 left-2">{first(x)}</span>
+            <span className="year right-2 bottom-2">{LAST}</span>
+          </>
+        )}
+      </span>
+      <span className="mt-2 text-sm leading-snug font-semibold group-hover:underline md:text-[15px]">{x.title}</span>
+    </Link>
+  )
+}
+
 function Ask({ start }: { start: string }) {
   const [text, setText] = useState(start)
   const [list, setList] = useState<Saved[]>([])
+  const [all, setAll] = useState(false)
   const { busy, error, reply, send } = useAsk()
   useEffect(() => {
     document.title = 'Similar Earth'
-    // changes first, because before and after pictures explain themselves
-    saved().then((x) => setList([...x.filter((y) => y.mode === 'changed').slice(0, 3), ...x.filter((y) => y.mode === 'looks').slice(0, 2)]), () => {})
+    saved().then(setList, () => {})
   }, [])
+  const home = list.filter((x) => x.home != null).sort((a, b) => a.home! - b.home!)
+  const looks = home.filter((x) => x.mode === 'looks')
+  const other = list.filter((x) => x.home == null)
+  const group = (title: string, items: Saved[]) =>
+    items.length > 0 && (
+      <section>
+        <h2 className="mt-9 mb-3 text-lg font-bold md:mt-12 md:mb-4 md:text-xl">{title}</h2>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">{items.map((x) => <Tile key={x.id} x={x} />)}</div>
+      </section>
+    )
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (text.trim().length > 2) send({ question: text })
@@ -144,7 +176,8 @@ function Ask({ start }: { start: string }) {
       <header className="px-5 pt-4 md:px-8">
         <Logo />
       </header>
-      <main className="mx-auto w-full max-w-[820px] px-5 pt-9 pb-10 md:px-6 md:pt-14 md:text-center">
+      <main className="mx-auto w-full max-w-[1120px] px-5 pt-9 pb-10 md:px-6 md:pt-14">
+        <div className="mx-auto max-w-[772px] md:text-center">
         <h1 className="text-[30px] leading-[1.2] font-bold tracking-tight text-balance md:text-[46px] md:leading-[1.12]">
           Find anywhere on Earth that changed like this, or looks like this.
         </h1>
@@ -166,22 +199,19 @@ function Ask({ start }: { start: string }) {
           {busy && <p className="mt-4 text-[15px] text-soft">Working out what you mean...</p>}
           <Answer error={error} reply={reply} pick={(o) => send({ question: `${text} (${o})` })} />
         </div>
-        <h2 className="mt-7 mb-3 text-left text-xs font-bold tracking-[0.08em] text-soft uppercase md:mt-12 md:mb-4">{list.length ? 'Already searched' : 'Or start here'}</h2>
-        <div className="grid gap-2.5 text-left md:grid-cols-3 md:gap-4">
-          {list.map((x) => (
-            <Link key={x.id} to={at(x.id)} className="flex items-center gap-3 overflow-hidden rounded-[14px] bg-card p-2.5 hover:bg-white/10 md:flex-col md:items-stretch md:gap-0 md:p-0">
-              <Picture src={picture(x.id, x.cover, LAST)} alt="" className="w-14 flex-none rounded-[10px] md:aspect-[16/10] md:w-full md:rounded-none" />
-              <span className="flex flex-col gap-1 md:p-4">
-                <span className="text-[15px] leading-snug font-semibold">{x.title}</span>
-                <span className="text-xs font-semibold text-gold">{KIND[x.mode]}</span>
-              </span>
-            </Link>
-          ))}
-          <Link to="?pick=1" className="btn h-14 hover:bg-white/10 md:h-full md:min-h-24">
+          <Link to="?pick=1" className="btn mt-3 hover:bg-white/10 md:mx-auto md:mt-4 md:w-fit md:px-6">
             <Icon name="pin" />
-            Pick a place on the map
+            Or pick a place on the map
           </Link>
         </div>
+        {group('Changed like this', home.filter((x) => x.mode === 'changed'))}
+        {group('Looks like this', all ? looks : looks.slice(0, 8))}
+        {all && group('More searches', other)}
+        {!all && looks.length + other.length > 8 && (
+          <button className="btn mt-6 md:mx-auto md:w-fit md:px-8" onClick={() => setAll(true)}>
+            Show all {list.length} searches
+          </button>
+        )}
       </main>
       <Credits />
     </div>
@@ -349,12 +379,12 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
   const looks = d.mode === 'looks'
   const to = (p?: Place) => at(d.id, { ...(map && { map: '1' }), ...(p && { p: p.place }) })
   const dots: Dot[] = shown.map(({ p, n }) => ({ lat: p.lat, lon: p.lon, number: n, label: `${n}. ${p.name}`, href: to(p) }))
-  if (looks && example) dots.push({ ...example, label: 'Your example' })
+  if (looks) dots.push(...d.examples.map((e) => ({ ...e, label: `Example: ${e.name}` })))
   const showMap = shown.length > 0 && (!phone || map)
   const yours = looks && example && (
     <div className="relative">
       <Picture src={picture(d.id, 'e0', LAST)} alt={`Your example, ${example.name}`} className="aspect-[5/2]! rounded-[14px] md:aspect-[16/9]!" />
-      <span className="absolute top-3 left-3 rounded-md bg-ink/85 px-2.5 py-1 text-[13px] font-bold">Your example: {example.name}</span>
+      <span className="absolute top-3 left-3 rounded-md bg-ink/85 px-2.5 py-1 text-[13px] font-bold">{d.examples.length > 1 ? `One of ${d.examples.length} examples` : 'Your example'}: {example.name}</span>
     </div>
   )
   const detail = open && <Detail d={d} p={open} list={shown.map(({ p }) => p)} to={to} />
@@ -488,7 +518,7 @@ function Detail({ d, p, list, to }: { d: Search; p: Place; list: Place[]; to: (p
   const before = to(list[i - 1])
   const after = to(list[i + 1])
   const looks = d.mode === 'looks'
-  const example = d.examples[0]
+  const example = d.examples[p.like ?? 0]
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input, .maplibregl-map')) return
@@ -529,7 +559,7 @@ function Detail({ d, p, list, to }: { d: Search; p: Place; list: Place[]; to: (p
       </div>
       {looks ? (
         <div className="grid gap-3 md:grid-cols-2">
-          {big('e0', 'Your example')}
+          {big(`e${p.like ?? 0}`, d.examples.length > 1 ? `Example: ${example.name}` : 'Your example')}
           {big(p.place, 'Match')}
         </div>
       ) : (
@@ -650,10 +680,26 @@ function PickPlace() {
   )
 }
 
+/** A link from the first version of the app. */
+function OldMap({ id }: { id: string }) {
+  const [error, setError] = useState('')
+  useEffect(() => {
+    // replaces the address, so the back button does not land here again
+    oldMap(id).then((d) => (history.replaceState(null, '', at(d.id)), dispatchEvent(new PopStateEvent('popstate'))), (e: Error) => setError(e.message))
+  }, [id])
+  return (
+    <Page title="Shared map" back="">
+      <p className="px-5 text-soft md:px-8 md:pt-5">{error || 'Opening this map...'}</p>
+    </Page>
+  )
+}
+
 export function App() {
   const a = useAddress()
   const s = a.get('s')
   if (s) return <Found key={s} id={s} place={a.get('p')} map={a.has('map')} />
+  const old = a.get('map')
+  if (old && old.length > 8) return <OldMap id={old} />
   if (a.has('pick')) return <PickPlace />
   return <Ask key={a.get('q')} start={a.get('q') ?? ''} />
 }

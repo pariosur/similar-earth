@@ -244,6 +244,42 @@ def looks(lat, lon, countries=(), without=(), climate="any", min_c=None, max_c=N
     return out
 
 
+def looks_any(points, n=10, each=3):
+    """Places like any of these points, at most a few per country and none within 50 km of a point. Each says which point it is most like.
+    The best score over all points counts, as in the app's Go code."""
+    g, width = LOOKS, LOOKS["width"]
+    around = {}
+    for k, (lat, lon) in enumerate(points):
+        row, col = int((g["north"] - lat) / g["dlat"]), int((lon - g["west"]) / g["dlon"])
+        for a in range(-3, 4):
+            for b in range(-3, 4):
+                around.setdefault((row + a) * width + col + b, []).append((a * a + b * b, k))
+    r = bq(f"select id, {','.join(COLS)} from change.looks where id in ({','.join(map(str, around))})")
+    best = {}
+    for x, v in zip(r, unpack([x[1:] for x in r]) if r else []):
+        for far, k in around[int(x[0])]:
+            if k not in best or far < best[k][0]:
+                best[k] = far, v.astype(int)
+    if not best:
+        return None
+    use = sorted(best)
+    refs = np.array([best[k][1] for k in use])
+    dots = ["+".join(f"((c{k // 8} >> {8 * (k % 8)}) & 255) * {ref[k]}" for k in range(64)) + f" - {128 * int(ref.sum())}" for ref in refs]
+    top = f"greatest({', '.join(dots)})" if len(dots) > 1 else dots[0]
+    r = bq(f"select id, country, {','.join(COLS)} from change.looks where country > 0 and temp is not null order by {top} desc, id limit 20000")
+    like = (unpack([x[2:] for x in r]) @ refs.T).argmax(1)
+    out, count, known = [], Counter(), [(lon, lat) for lat, lon in points]
+    for x, k in zip(r, like):
+        a, b = divmod(int(x[0]), width)
+        lat, lon = g["north"] - (a + .5) * g["dlat"], g["west"] + (b + .5) * g["dlon"]
+        if count[x[1]] < each and km((lon, lat), known + [(o["lon"], o["lat"]) for o in out]).min() > 50:
+            count[x[1]] += 1
+            out.append(dict(row=a, col=b, lat=lat, lon=lon, warmer=None, like=use[k]))
+            if len(out) == n:
+                break
+    return out
+
+
 if __name__ == "__main__":
     t0 = time.time()
     spec = agent.understand(sys.argv[1])

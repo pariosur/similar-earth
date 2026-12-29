@@ -8,10 +8,11 @@ POST /changes {"of": "ID", "since": 2021}  a saved change search again, only wha
 POST /changes {..., "changed": true}   says what changed there, and asks where to look for more. Send the answer back with that lat and lon
 GET  /changes                          finished searches, for the home page
 GET  /changes/ID                       the step it is at and the places so far
+GET  /old/UUID                         a map from the first version of the app, as a search
 GET  /near?lat=1&lon=2, /find?q=Cusco  the town at a point, and the point of a town
 POST /changes/ID/more                  up to 20 places instead of 10
 POST /changes/ID/flag {"place": "..."} "this is not one"
-GET  /changes/ID/PLACE/2018.jpg        a picture of one of its places, any year from 2018 to 2025. e0 is its first example
+GET  /changes/ID/PLACE/2018.jpg        a picture of one of its places, any year from 2018 to 2025. e0 is its first example, e1 the next
 
 ponytail: one process, searches saved as files in SAVED, work done in threads. On Cloud Run, load(), save() and the pictures
 move to Firestore and Cloud Storage, and start() makes a Cloud Task. There is no sign-in yet, so do not put it online.
@@ -23,6 +24,8 @@ import os
 import re
 import threading
 import time
+import urllib.request
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 
@@ -32,6 +35,7 @@ from pydantic import BaseModel, Field
 
 import search as S  # first, so that search is the one in this folder
 import agent
+import featured
 import judge
 import names
 
@@ -43,10 +47,17 @@ ENOUGH = 5  # with fewer examples than this, borrow from saved searches for the 
 FIRST, MOST = 10, S.SHOWN  # places shown at first, and after asking for more
 DATED = 2019  # the first pictures are from the summer of 2018, so "since 2019" needs no date check
 EACH = 3  # places from one country when the area is big, or a worldwide search shows only India
+HOME = ["newly-flooded-reservoir-behind-a-dam-tr", "gold-mine-pe", "new-residential-neighborhood-built-on-desert-sand-eg", "solar-farm-world",
+        "cleared-field-or-pasture-that-was-dense-rainforest-in-2018-amazon", "greenhouse-ma", "large-logistics-warehouse-pl",
+        "solar-farm-andalusia-es-since-2023",
+        "like-finney-county-kansas-6a831213", "glaciers", "like-glen-coe-scottish-highlands-5f770373", "volcanic-terrain",
+        "like-chianti-hills-near-greve-tuscany-ae9da89b", "sugarcane", "like-deadvlei-surrounding-dunes-1fef147e", "avocado"]
+# The home page, in this order. Picked by eye. The other featured maps still open from old links, but their pins are often beside the thing they name.
 FLAGS = 2  # different visitors before a place is hidden
 judge.MAX_DOLLARS = float("inf")  # that cap is per process. Here a search makes at most 120 checks and the day has a limit
 POOL, BATCH, SLOW = 36, 12, 25  # "looks like": places to compare with the example at most, at once, and seconds to wait for them
 lock, jobs = threading.RLock(), ThreadPoolExecutor(2)
+MAPS = os.environ.get("CHANGE_MAPS", "http://localhost:8080/api/maps/")  # maps people made in the first version of the app
 quick = ThreadPoolExecutor(4)  # "looks like" takes seconds, so it must not wait behind two long searches
 os.makedirs(SAVED, exist_ok=True)
 
@@ -119,7 +130,7 @@ def public(d):
     out = {k: d[k] for k in ("id", "status", "step", "title", "what", "countries", "since", "note", "updated")}
     out["mode"] = d.get("mode", "changed")
     out["examples"] = [{k: e[k] for k in ("name", "lat", "lon", "source")} for e in d["examples"]]
-    places = [dict({k: p.get(k) for k in ("place", "lat", "lon", "change", "warmer", "old")}, **names.near(p["lat"], p["lon"], tuple(d["countries"])))
+    places = [dict({k: p.get(k) for k in ("place", "lat", "lon", "change", "warmer", "old", "like")}, **names.near(p["lat"], p["lon"], tuple(d["countries"])))
               for p in d["places"] if len(d["flags"].get(p["place"], [])) < FLAGS]
     new = [p for p in places if not p["old"]]
     out["places"] = new[:d["want"]] + [p for p in places if p["old"]]
@@ -187,7 +198,7 @@ def compare(name):
             batch, d["pool"] = d["pool"][:BATCH], d["pool"][BATCH:]  # may find a few too many, which "Show more" uses
             before, fit = d["places"], {}
             ex = ThreadPoolExecutor(len(batch))
-            says = {ex.submit(agent.alike, d["examples"][0], p): i for i, p in enumerate(batch)}
+            says = {ex.submit(agent.alike, d["examples"][p.get("like", 0)], p): i for i, p in enumerate(batch)}
 
             def show():
                 settle()
@@ -268,6 +279,47 @@ def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=N
     return public(load(name))
 
 
+def looks_any(name, title, pins):
+    """Places like any of several examples. For the featured maps and the maps people made in the first version of the app."""
+    with lock:
+        if load(name):
+            return public(load(name))
+    pins = pins[:24]
+    r = S.looks_any([(p["lat"], p["lon"]) for p in pins], POOL)
+    settle()
+    if r is None:
+        raise HTTPException(404, "None of these pins are on land.")
+    with lock:
+        if not load(name):
+            save(name, dict(id=name, mode="looks", status="running", step="Comparing pictures", title=title, what="", countries=[], since=agent.BEFORE,
+                            note="", examples=[dict(name=p["name"], lat=p["lat"], lon=p["lon"], source="") for p in pins], places=[],
+                            pool=[dict(place=f"{c['row']}-{c['col']}", lat=c["lat"], lon=c["lon"], change="", warmer=None, like=c["like"]) for c in r],
+                            want=FIRST, flags={}, updated=time.time()))
+            start(name)
+    return public(load(name))
+
+
+@app.get("/old/{map_id}")
+def old_map(map_id: uuid.UUID):
+    """A link from the first version of the app. Opens as a "looks like" search with the pins of that map."""
+    if d := load(f"map-{map_id}"):
+        return public(d)
+    if spend(0) >= DAY_LIMIT:
+        raise HTTPException(429, "Today's limit for new searches is reached. Please try again tomorrow.")
+    try:
+        m = json.loads(urllib.request.urlopen(MAPS + str(map_id), timeout=10).read())
+    except (OSError, ValueError):
+        raise HTTPException(404, "This map no longer exists.")
+    if load(m.get("slug") or "-"):  # a featured map
+        return public(load(m["slug"]))
+    pins = [dict(name=(p.get("label") or "")[:80], lat=p["lat"], lon=p["lng"]) for p in m["pins"] or []]
+    for p in pins:
+        p["name"] = p["name"] or names.near(p["lat"], p["lon"])["name"]
+    if not pins:
+        raise HTTPException(404, "This map has no pins.")
+    return looks_any(f"map-{map_id}", m["title"][:100], pins)
+
+
 def begin_search(spec):
     """Shows the saved search for this change, area and start year, or starts it."""
     spec["since"] = spec["since"] if spec["since"] > DATED else agent.BEFORE
@@ -341,8 +393,8 @@ def find(name):
 @app.get("/changes")
 def saved():
     done = sorted((d for d in everything() if d["status"] == "done"), key=lambda d: -d["updated"])
-    return [dict(id=d["id"], mode=d.get("mode", "changed"), title=d["title"], places=len(fresh(d)), cover=d["places"][0]["place"], updated=d["updated"])
-            for d in done if fresh(d)]
+    return [dict(id=d["id"], mode=d.get("mode", "changed"), title=d["title"], since=d["since"], places=len(fresh(d)), cover=d["places"][0]["place"], home=HOME.index(d["id"]) if d["id"] in HOME else None, updated=d["updated"])
+            for d in done if fresh(d) and (d["id"] in HOME or d["id"] not in featured.TITLES and not d["id"].startswith("map-"))]
 
 
 @app.get("/changes/{name}")

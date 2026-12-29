@@ -1,4 +1,5 @@
 """Checks the service's rules with Gemini, BigQuery and pictures replaced by stand-ins. Free. Usage: test_service.py"""
+import json
 import os
 import tempfile
 from types import SimpleNamespace
@@ -145,6 +146,13 @@ assert (d["id"], d["title"][-10:], [p["old"] for p in d["places"]]) == ("gold-mi
 assert years == [(2021, len(V.load("gold-mine-pe")["examples"]))], "it reuses the examples of the same search"
 assert V.ask(V.Ask(of="gold-mine-pe", since=2019))["id"] == "gold-mine-pe" and len(years) == 1, "2019 needs no date check"
 assert next(x for x in V.saved() if x["id"] == d["id"])["places"] == 2
+V.S.looks_any = lambda points, n: [dict(row=i, col=0, lat=float(i), lon=9.0, warmer=None, like=i % 2) for i in range(6)] if points[0][0] else None
+V.agent.alike, liked = lambda e, p: (0, e["name"]), "11111111-1111-1111-1111-111111111111"
+V.urllib.request.urlopen = lambda url, timeout: V.io.BytesIO(json.dumps(dict(title="My farms", slug="", pins=[dict(lat=5, lng=6, label="A"), dict(lat=7, lng=8)])).encode())
+d = V.one(V.old_map(liked)["id"])
+assert (d["id"], d["title"], [e["name"] for e in d["examples"]]) == (f"map-{liked}", "My farms", ["A", "Near X"]), "an old link still opens"
+assert [p["change"] for p in d["places"][:2]] == ["A", "Near X"], "each place is compared with the pin it is most like"
+assert refused(lambda: V.looks_any("sea", "Sea", [dict(name="", lat=0, lon=0)]), 404)
 points = np.array([[i, 0.0] for i in range(8)])
 assert V.S.apart(points, [], 8, np.array([1, 1, 1, 1, 2, 2, 3, 3]), 2, [2]) == [0, 1, 4, 6, 7], "two from each country, counting the one it had"
 V.agent.changed = lambda p: [dict(p[0], lat=p[0]["lat"] + .001)] if p[0]["lat"] else []
