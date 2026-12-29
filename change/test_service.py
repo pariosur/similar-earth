@@ -35,7 +35,7 @@ def search(what, like, countries, good, known, table, after, want, each, box, si
 slow = V.agent.ThreadPoolExecutor(2)
 late = [slow.submit(V.time.sleep, 1), slow.submit(lambda: 5)]
 assert [j.result() for j in V.agent.done_by(late, .3)] == [5], "one stuck answer does not hold up the rest"
-V.agent.understand = lambda q, saved: dict(spec)
+V.agent.understand = lambda q, saved, looks: dict(spec)
 V.agent.examples, V.S.search = examples, search
 V.names.near = lambda lat, *_: dict(name="Near X", region=f"R{lat}", country="C")
 V.start = lambda name: V.work(name)  # at once, not in a thread
@@ -118,12 +118,12 @@ assert (d["places"][0]["change"], V.load(d["id"])["places"][10]["place"]) == ("s
 V.more(d["id"])
 assert (len(V.one(d["id"])["places"]), V.one(d["id"])["more"]) == (20, False)
 warm = dict(spec, mode="looks", place=1, spots=[dict(name="Tuscany", lat=9, lon=9)], without=[], climate="warmer", min_c=None, max_c=None, by_min=None, by_max=None)
-V.agent.understand = lambda q, saved: dict(warm)
+V.agent.understand = lambda q, saved, looks: dict(warm)
 assert (ask()["status"], ask()["message"], len(ask()["options"])) == ("ask", "How much warmer?", 3)
 V.agent.typical = lambda title, spots: spots[0]
 warm.update(by_min=3, by_max=6)
 assert ask()["mode"] == "looks", "no question when they gave a number"
-V.agent.understand = lambda q, saved: dict(spec)
+V.agent.understand = lambda q, saved, looks: dict(spec)
 V.S.looks = None
 assert V.ask(V.Ask(lat=1, lon=2))["id"] == d["id"], "the same place again is free"
 V.judge.picture = lambda lon, lat, year, box=True: V.judge.Image.new("RGB", (8, 8))

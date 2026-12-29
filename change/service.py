@@ -245,6 +245,7 @@ class Ask(BaseModel):
     lat: float | None = Field(None, ge=-90, le=90)
     lon: float | None = Field(None, ge=-180, le=180)
     changed: bool = False
+    looks: bool | None = None  # which of the two they picked on the home page. Only a hint
     of: str = Field("", max_length=130)  # a saved change search, to see it from a later year
     since: int = Field(agent.BEFORE, ge=agent.BEFORE, le=agent.AFTER)
 
@@ -364,7 +365,7 @@ def ask(q: Ask):
         return looks(dict(name=near, lat=q.lat, lon=q.lon), f"Places like the land {near[0].lower() + near[1:]}" if near.startswith("Near ") else f"Places like {near}")
     if len(question) < 3:
         raise HTTPException(422, "Please describe a place or a change.")
-    spec = agent.understand(question, {d["what"] for d in everything() if d["what"] and d["status"] in ("running", "done")})
+    spec = agent.understand(question, {d["what"] for d in everything() if d["what"] and d["status"] in ("running", "done")}, q.looks)
     spend(spec["cost"])
     if spec["decision"] != "search":
         return dict(status=spec["decision"], message=spec["message"], options=spec["options"])

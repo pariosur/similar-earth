@@ -148,7 +148,12 @@ function Tile({ x }: { x: Saved }) {
   )
 }
 
-function Ask({ start }: { start: string }) {
+const WAYS = [
+  { text: 'changed like this', hint: 'Describe something new. See each place before and after, from 2018 to 2025.', try: 'New solar farms in Chile' },
+  { text: 'looks like this', hint: 'Name a place or a landscape. See where else on Earth looks the same.', try: 'Places like Tuscany, but warmer' },
+]
+
+function Ask({ start, looks }: { start: string; looks: boolean }) {
   const [text, setText] = useState(start)
   const [list, setList] = useState<Saved[]>([])
   const [all, setAll] = useState(false)
@@ -157,35 +162,50 @@ function Ask({ start }: { start: string }) {
     document.title = 'Similar Earth'
     saved().then(setList, () => {})
   }, [])
-  const home = list.filter((x) => x.home != null).sort((a, b) => a.home! - b.home!)
-  const looks = home.filter((x) => x.mode === 'looks')
-  const other = list.filter((x) => x.home == null)
+  const mine = list.filter((x) => (x.mode === 'looks') === looks)
+  const home = mine.filter((x) => x.home != null).sort((a, b) => a.home! - b.home!)
+  const other = mine.filter((x) => x.home == null)
+  const way = WAYS[looks ? 1 : 0]
+  const pick = (to: boolean) => {
+    // in the address, so the back button returns to the same side. Not a new step in the history
+    const a = new URLSearchParams(location.search)
+    if (to) a.set('looks', '1')
+    else a.delete('looks')
+    history.replaceState(null, '', a.size ? `?${a}` : location.pathname)
+    dispatchEvent(new PopStateEvent('popstate'))
+    setAll(false)
+  }
   const group = (title: string, items: Saved[]) =>
     items.length > 0 && (
       <section>
-        <h2 className="mt-9 mb-3 text-lg font-bold md:mt-12 md:mb-4 md:text-xl">{title}</h2>
+        <h2 className="mt-7 mb-3 text-lg font-bold md:mt-9 md:mb-4 md:text-xl">{title}</h2>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">{items.map((x) => <Tile key={x.id} x={x} />)}</div>
       </section>
     )
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (text.trim().length > 2) send({ question: text })
+    if (text.trim().length > 2) send({ question: text, looks })
   }
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="px-5 pt-4 md:px-8">
         <Logo />
       </header>
-      <main className="mx-auto w-full max-w-[1120px] px-5 pt-9 pb-10 md:px-6 md:pt-14">
+      <main className="mx-auto w-full max-w-[1120px] px-5 pt-9 pb-10 md:px-6 md:pt-8">
         <div className="mx-auto max-w-[772px] md:text-center">
-        <h1 className="text-[30px] leading-[1.2] font-bold tracking-tight text-balance md:text-[46px] md:leading-[1.12]">
-          Find anywhere on Earth that changed like this, or looks like this.
-        </h1>
-        <p className="mt-3 mb-6 text-[15px] text-soft md:mt-4 md:mb-8 md:text-[17px]">Describe a change or a place. We work out which one you mean.</p>
+          <h1 className="text-[30px] leading-[1.2] font-bold tracking-tight text-balance md:text-[46px] md:leading-[1.12]">Find anywhere on Earth that</h1>
+          <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-[18px] bg-card p-1.5 md:mx-auto md:mt-5 md:max-w-[640px]" role="group" aria-label="What to find">
+            {WAYS.map((w, i) => (
+              <button key={w.text} aria-pressed={looks === !!i} onClick={() => pick(!!i)} className={`h-14 rounded-[13px] px-1 text-[17px] font-bold tracking-tight md:h-[68px] md:text-[28px] ${looks === !!i ? 'bg-gold text-ink' : 'hover:bg-white/10'}`}>
+                {w.text}
+              </button>
+            ))}
+          </div>
+          <p className="mt-4 mb-4 text-[15px] text-soft md:mb-6 md:text-[17px]" aria-live="polite">{way.hint}</p>
         <form onSubmit={submit} className="flex h-14 items-center gap-2 rounded-full border border-line bg-card pr-1.5 pl-5 focus-within:border-gold md:h-16">
           <input
-            aria-label="Describe a change or a place"
-            placeholder="New solar farms in Chile"
+            aria-label={way.hint}
+            placeholder={way.try}
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={500}
@@ -197,19 +217,18 @@ function Ask({ start }: { start: string }) {
         </form>
         <div aria-live="polite" className="text-left">
           {busy && <p className="mt-4 text-[15px] text-soft">Working out what you mean...</p>}
-          <Answer error={error} reply={reply} pick={(o) => send({ question: `${text} (${o})` })} />
+          <Answer error={error} reply={reply} pick={(o) => send({ question: `${text} (${o})`, looks })} />
         </div>
-          <Link to="?pick=1" className="btn mt-3 hover:bg-white/10 md:mx-auto md:mt-4 md:w-fit md:px-6">
+          <Link to={looks ? '?pick=1&looks=1' : '?pick=1'} className="btn mt-3 hover:bg-white/10 md:mx-auto md:mt-4 md:w-fit md:px-6">
             <Icon name="pin" />
             Or pick a place on the map
           </Link>
         </div>
-        {group('Changed like this', home.filter((x) => x.mode === 'changed'))}
-        {group('Looks like this', all ? looks : looks.slice(0, 8))}
+        {group('Try one of these', home)}
         {all && group('More searches', other)}
-        {!all && looks.length + other.length > 8 && (
+        {!all && other.length > 0 && (
           <button className="btn mt-6 md:mx-auto md:w-fit md:px-8" onClick={() => setAll(true)}>
-            Show all {list.length} searches
+            Show {other.length} more
           </button>
         )}
       </main>
@@ -401,7 +420,7 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
               <div className="tag">{KIND[d.mode]}</div>
               <div className="text-sm leading-snug font-semibold">{looks || d.since > FIRST ? d.title : `${d.title}, ${FIRST} to ${LAST}`}</div>
             </div>
-            <Link to={'?' + new URLSearchParams({ q: d.title })} className="flex h-11 items-center px-1 text-[13px] font-semibold underline">
+            <Link to={'?' + new URLSearchParams({ q: d.title, ...(looks && { looks: '1' }) })} className="flex h-11 items-center px-1 text-[13px] font-semibold underline">
               Change
             </Link>
           </div>
@@ -427,7 +446,7 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
           <section className="rounded-[14px] bg-card p-4">
             <h2 className="font-semibold">{d.status === 'failed' ? 'This search did not finish' : 'We found no places to show'}</h2>
             <p className="mt-1 mb-4 text-[15px] text-soft">{d.note || 'Try a bigger area, or describe the change in other words.'}</p>
-            <Link to={'?' + new URLSearchParams({ q: d.title })} className="btn btn-gold md:w-60">
+            <Link to={'?' + new URLSearchParams({ q: d.title, ...(looks && { looks: '1' }) })} className="btn btn-gold md:w-60">
               {d.status === 'failed' ? 'Try again' : 'Change the search'}
             </Link>
           </section>
@@ -620,7 +639,7 @@ function Found({ id, place, map }: { id: string; place: string | null; map: bool
   return <Results d={d} set={set} map={map} p={d.places.find((x) => x.place === place)} />
 }
 
-function PickPlace() {
+function PickPlace({ looks }: { looks: boolean }) {
   const [spot, setSpot] = useState<{ lat: number; lon: number } | null>(null)
   const [name, setName] = useState('')
   const [center, setCenter] = useState<{ lat: number; lon: number }>()
@@ -652,7 +671,7 @@ function PickPlace() {
           <circle cx="22" cy="21" r="6.500" fill="#12121a" />
         </svg>
         <form onSubmit={search} className="absolute top-4 right-16 left-5 flex gap-2 md:left-8 md:w-[420px]">
-          <Link to="" aria-label="Back" className="flex size-11 flex-none items-center justify-center rounded-full bg-ink/90">
+          <Link to={looks ? '?looks=1' : ''} aria-label="Back" className="flex size-11 flex-none items-center justify-center rounded-full bg-ink/90">
             <Icon name="back" />
           </Link>
           <input name="town" aria-label="Search for a town" placeholder="Search for a town" onChange={() => setNone(false)} className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink/90 px-4 text-base placeholder:text-white/60" />
@@ -665,12 +684,14 @@ function PickPlace() {
           {spot && <div className="text-xs text-soft">{point(spot)}</div>}
         </div>
         <p className="text-[13px] text-soft">Move the map until the pin sits on your example, and zoom in close. Changes are from 2018 to 2025.</p>
-        <button className="btn btn-gold" disabled={!spot || busy} onClick={() => spot && send({ ...spot, changed: true })}>
-          Find places that changed like this
-        </button>
-        <button className="btn" disabled={!spot || busy} onClick={() => spot && send(spot)}>
-          Find places that look like this
-        </button>
+        <div className={`flex gap-3 ${looks ? 'flex-col-reverse' : 'flex-col'}`}>
+          <button className={looks ? 'btn' : 'btn btn-gold'} disabled={!spot || busy} onClick={() => spot && send({ ...spot, changed: true })}>
+            Find places that changed like this
+          </button>
+          <button className={looks ? 'btn btn-gold' : 'btn'} disabled={!spot || busy} onClick={() => spot && send(spot)}>
+            Find places that look like this
+          </button>
+        </div>
         <div aria-live="polite">
           {busy && <p className="text-sm text-soft">Looking at this spot...</p>}
           <Answer error={error} reply={reply} pick={(question) => send({ question, lat: reply?.lat, lon: reply?.lon })} />
@@ -700,6 +721,6 @@ export function App() {
   if (s) return <Found key={s} id={s} place={a.get('p')} map={a.has('map')} />
   const old = a.get('map')
   if (old && old.length > 8) return <OldMap id={old} />
-  if (a.has('pick')) return <PickPlace />
-  return <Ask key={a.get('q')} start={a.get('q') ?? ''} />
+  if (a.has('pick')) return <PickPlace looks={a.has('looks')} />
+  return <Ask key={a.get('q')} start={a.get('q') ?? ''} looks={a.has('looks')} />
 }

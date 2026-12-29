@@ -204,10 +204,11 @@ def inside(p, box):
     return not box or (box[0] <= p["lon"] <= box[2] and box[1] <= p["lat"] <= box[3])
 
 
-def understand(question, saved=()):
+def understand(question, saved=(), looks=None):
     """saved: things people searched for before. Using the same words for the same thing finds the saved search instead of paying again."""
     same = f'\nIf one of these means the same as what they ask for, use it word for word as "what": {json.dumps(sorted(saved)[:300])}' if saved else ""
-    out, cost, seconds = gemini(PROMPT + json.dumps(question[:500]) + f"\nThis year is {time.gmtime().tm_year}." + same, SCHEMA)
+    page = "" if looks is None else f'\nThey picked "{"looks" if looks else "changed"}" on the page. Go by the question if it clearly means the other one.'
+    out, cost, seconds = gemini(PROMPT + json.dumps(question[:500]) + f"\nThis year is {time.gmtime().tm_year}." + page + same, SCHEMA)
     # everything below goes into a map query, so keep only what a tag or a country code can hold
     for k in ("countries", "example_countries", "without"):
         out[k] = [c.upper() for c in out[k] if re.fullmatch(r"[A-Za-z]{2}", c)]

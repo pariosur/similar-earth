@@ -458,7 +458,7 @@ Growing cities is the weak one. The first India search found mostly warehouses a
 
 The start year filter works for any year since December 29, 2026. People type "since 2023" or pick the year on the results page. Each start year is its own saved search and reuses the examples and picture checks of the first one. "Since 2019" shows the normal results, because the first pictures are from the summer of 2018. By eye, all 10 solar farms in Andalusia "since 2023" were missing in the 2022 picture. It took 140 s, and gold mines in Peru since 2021 took 68 s.
 
-The home page shows 8 changes and 8 "looks like" searches, picked by eye. The list is `HOME` in `change/service.py`. The searches themselves are files in `change/data/searches/`, which is not in git, so they have to be copied when the app goes online.
+The headline is a switch: "Find anywhere on Earth that [changed like this] [looks like this]". Pablo asked for it because the second way was below the fold. Each side has its own hint, example and 8 searches picked by eye. The choice is only a hint to the agent, which follows the question if it clearly means the other one. The list is `HOME` in `change/service.py`. The searches themselves are files in `change/data/searches/`, which is not in git, so they have to be copied when the app goes online.
 
 - **Featured maps:** all 14 are "looks like" searches with several examples and keep their old address, such as `?s=avocado`. `change/featured.py` makes them, about 6 cents each. Only 4 are on the home page. The pins of the others are often beside the thing they name: most "solar farm" pins show empty desert.
 - **Maps people shared:** `?map=ID` asks today's API for the pins and opens a search with them. Tested with a made-up map only, not with real ones.
