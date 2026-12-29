@@ -6,6 +6,8 @@ export interface Place {
   lon: number
   change: string
   warmer: number | null
+  /** Probably there before the start year. */
+  old?: boolean
   name: string
   region: string
   country: string
@@ -52,7 +54,7 @@ async function call<T>(path: string, body?: object): Promise<T> {
   throw new Error(typeof detail === 'string' ? detail : 'Something went wrong. Please try again.')
 }
 
-export const ask = (q: { question?: string; lat?: number; lon?: number; changed?: boolean }) => call<Search | Reply>('/changes', q)
+export const ask = (q: { question?: string; lat?: number; lon?: number; changed?: boolean; of?: string; since?: number }) => call<Search | Reply>('/changes', q)
 export const saved = () => call<Saved[]>('/changes')
 export const more = (id: string) => call<Search>(`/changes/${id}/more`, {})
 export const flag = (id: string, place: string) => call(`/changes/${id}/flag`, { place })

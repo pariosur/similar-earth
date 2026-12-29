@@ -17,10 +17,10 @@ runs, tables = [], []
 def examples(s, n=6):
     runs.append(s["countries"])
     V.judge.bill[0] += .1
-    return dict(good=[dict(name="x", lat=1, lon=i, source="", vector=np.ones((2, 64)) * i) for i in range(n)], cost=.1)
+    return dict(good=[dict(name="x", lat=len(runs), lon=i, source="", vector=np.ones((2, 64)) * i) for i in range(n)], cost=.1)
 
 
-def search(what, like, countries, good, known, table, after, want, each, box):
+def search(what, like, countries, good, known, table, after, want, each, box, since):
     tables.append((table, len(good), len(known)))
     assert each == (None if countries else 3), "a worldwide search must not be all one country"
     yes = [dict(id=i, lat=1.0, lon=float(i), change="a mine", cost=.05) for i in range(3)]
@@ -75,7 +75,7 @@ V.agent.examples = examples
 ask()
 assert tables[-1][0] == "change.world_small", "a search with no country uses the small table, and one that found nothing can be tried again"
 
-def rounds(what, like, countries, good, known, table, after, want, each, box):
+def rounds(what, like, countries, good, known, table, after, want, each, box, since):
     yes = []
     while len(yes) < want:
         yes += [dict(id=len(yes) + i, lat=1.0, lon=1.0, change="a dam", cost=.01) for i in range(12)]
@@ -131,6 +131,20 @@ assert all(refused(lambda: V.picture(d["id"], *a), 404) for a in (("99-0", 2020)
 assert refused(lambda: V.ask(V.Ask(question=" ")), 422)
 
 assert (V.name_of("a dam", ["ES"], "Andalusia"), V.name_of("a dam", ["BR", "PE"], "Amazon"), V.name_of("a dam", ["PE", "BR"])) == ("dam-andalusia-es", "dam-amazon", "dam-br-pe")
+def dated(what, like, countries, good, known, table, after, want, each, box, since):
+    years.append((since, len(good)))
+    yes = [dict(id=i, lat=1.0, lon=1.0, change="a mine", cost=.01, old=i > 1) for i in range(5)]
+    after(yes, yes)
+    return yes, yes
+
+
+V.S.search, years = dated, []
+d = V.ask(V.Ask(of="gold-mine-pe", since=2021))
+d = V.one(d["id"])
+assert (d["id"], d["title"][-10:], [p["old"] for p in d["places"]]) == ("gold-mine-pe-since-2021", "since 2021", [False, False, True, True, True]), d
+assert years == [(2021, len(V.load("gold-mine-pe")["examples"]))], "it reuses the examples of the same search"
+assert V.ask(V.Ask(of="gold-mine-pe", since=2019))["id"] == "gold-mine-pe" and len(years) == 1, "2019 needs no date check"
+assert next(x for x in V.saved() if x["id"] == d["id"])["places"] == 2
 points = np.array([[i, 0.0] for i in range(8)])
 assert V.S.apart(points, [], 8, np.array([1, 1, 1, 1, 2, 2, 3, 3]), 2, [2]) == [0, 1, 4, 6, 7], "two from each country, counting the one it had"
 V.agent.changed = lambda p: [dict(p[0], lat=p[0]["lat"] + .001)] if p[0]["lat"] else []

@@ -4,6 +4,7 @@
 
 POST /changes {"question": "..."}      a saved search, a question back, or a new search that has started
 POST /changes {"lat": 1, "lon": 2}     places that look like this one
+POST /changes {"of": "ID", "since": 2021}  a saved change search again, only what is new since that year
 POST /changes {..., "changed": true}   says what changed there, and asks where to look for more. Send the answer back with that lat and lon
 GET  /changes                          finished searches, for the home page
 GET  /changes/ID                       the step it is at and the places so far
@@ -40,6 +41,7 @@ DAY_LIMIT = float(os.environ.get("CHANGE_DAY_LIMIT", 5))  # dollars
 HOLD = 0.65  # kept free for each running search, the most one should cost
 ENOUGH = 5  # with fewer examples than this, borrow from saved searches for the same thing elsewhere
 FIRST, MOST = 10, S.SHOWN  # places shown at first, and after asking for more
+DATED = 2019  # the first pictures are from the summer of 2018, so "since 2019" needs no date check
 EACH = 3  # places from one country when the area is big, or a worldwide search shows only India
 FLAGS = 2  # different visitors before a place is hidden
 judge.MAX_DOLLARS = float("inf")  # that cap is per process. Here a search makes at most 120 checks and the day has a limit
@@ -107,20 +109,28 @@ def name_of(what, countries, region=""):
     return slug(re.sub(r"^(an?|the) ", "", what.lower()))[:60] + "-" + area
 
 
+def fresh(d):
+    """The places that are not marked as older than the start year."""
+    return [p for p in d["places"] if not p.get("old")]
+
+
 def public(d):
     """What a visitor may see. Never the question as it was typed, or who asked."""
     out = {k: d[k] for k in ("id", "status", "step", "title", "what", "countries", "since", "note", "updated")}
     out["mode"] = d.get("mode", "changed")
     out["examples"] = [{k: e[k] for k in ("name", "lat", "lon", "source")} for e in d["examples"]]
-    places = [dict({k: p.get(k) for k in ("place", "lat", "lon", "change", "warmer")}, **names.near(p["lat"], p["lon"], tuple(d["countries"])))
+    places = [dict({k: p.get(k) for k in ("place", "lat", "lon", "change", "warmer", "old")}, **names.near(p["lat"], p["lon"], tuple(d["countries"])))
               for p in d["places"] if len(d["flags"].get(p["place"], [])) < FLAGS]
-    out["places"] = places[:d["want"]]
-    out["more"] = d["status"] == "done" and d["want"] < MOST and len(places) >= FIRST  # fewer than 10 means it already looked everywhere it could
+    new = [p for p in places if not p["old"]]
+    out["places"] = new[:d["want"]] + [p for p in places if p["old"]]
+    out["more"] = d["status"] == "done" and d["want"] < MOST and len(new) >= FIRST  # fewer than 10 means it already looked everywhere it could
     return out
 
 
 def borrowed(d):
-    return [e for o in everything() if o["what"] == d["what"] and o["id"] != d["id"] and o["status"] == "done" for e in o["examples"]]
+    have = {(e["lat"], e["lon"]) for e in d["examples"]}
+    return list({(e["lat"], e["lon"]): e for o in everything() if o["what"] == d["what"] and o["status"] == "done"
+                 for e in o["examples"] if (e["lat"], e["lon"]) not in have}.values())
 
 
 def work(name):
@@ -133,7 +143,7 @@ def work(name):
             save(name, d)
 
     def shown(yes):
-        return [dict(place=str(c["id"]), lat=c["lat"], lon=c["lon"], change=c["change"]) for c in yes]
+        return [dict(place=str(c["id"]), lat=c["lat"], lon=c["lon"], change=c["change"], old=c.get("old", False)) for c in yes]
     try:
         if not d["examples"]:
             step("Looking for real examples")
@@ -156,11 +166,12 @@ def work(name):
         box = d["spec"].get("box") or ()
         yes, _ = S.search(d["what"], d["spec"]["lookalikes"], d["countries"], [np.array(e["vector"]) for e in use],
                           [(e["lon"], e["lat"]) for e in d["examples"]], table=TABLE + "_small" * wide, after=after, want=d["want"],
-                          each=EACH if not box and (not d["countries"] or len(d["countries"]) >= 8) else None, box=box)
-        step("Done", status="done")
+                          each=EACH if not box and (not d["countries"] or len(d["countries"]) >= 8) else None, box=box,
+                          since=d["since"] if d["since"] > DATED else 0)
+        step("Done", status="done", **({} if fresh(d) or not d["places"] else dict(note=f"Everything we found looks older than {d['since']}.")))
     except Exception as e:
         print("search", name, "failed:", repr(e)[:500], flush=True)
-        if d["want"] > FIRST and len(d["places"]) >= FIRST:  # asking for more must not lose the ones already there
+        if d["want"] > FIRST and len(fresh(d)) >= FIRST:  # asking for more must not lose the ones already there
             step("Done", status="done", want=FIRST, note="Could not look for more just now. Please try again.")
         else:
             step("Failed", status="failed", note="Something went wrong. Please try again.")
@@ -223,6 +234,8 @@ class Ask(BaseModel):
     lat: float | None = Field(None, ge=-90, le=90)
     lon: float | None = Field(None, ge=-180, le=180)
     changed: bool = False
+    of: str = Field("", max_length=130)  # a saved change search, to see it from a later year
+    since: int = Field(agent.BEFORE, ge=agent.BEFORE, le=agent.AFTER)
 
 
 class Flag(BaseModel):
@@ -255,10 +268,36 @@ def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=N
     return public(load(name))
 
 
+def begin_search(spec):
+    """Shows the saved search for this change, area and start year, or starts it."""
+    spec["since"] = spec["since"] if spec["since"] > DATED else agent.BEFORE
+    base = name_of(spec["what"], spec["countries"], spec.get("region", ""))
+    late = spec["since"] > DATED
+    name = base + f"-since-{spec['since']}" * late
+    with lock:
+        d = load(name)
+        if d and d["status"] in ("running", "done"):
+            return public(d)
+        if not room():
+            raise HTTPException(429, "Today's limit for new searches is reached. Saved searches still work.")
+        # the same search from another year has the same examples, and its picture checks are already paid for
+        twin = next((o["examples"] for o in everything() if o["id"].split("-since-")[0] == base and o["examples"]), [])
+        d = dict(id=name, status="running", step="Starting", title=spec["title"] + f" since {spec['since']}" * late, what=spec["what"],
+                 countries=spec["countries"], since=spec["since"], note="", spec=spec, examples=twin, places=[], want=FIRST, flags={}, updated=time.time())
+        save(name, d)
+    start(name)
+    return public(d)
+
+
 @app.post("/changes")
 def ask(q: Ask):
     if spend(0) >= DAY_LIMIT:
         raise HTTPException(429, "Today's limit for new searches is reached. Saved searches still work.")
+    if q.of:
+        d = find(q.of)
+        if d.get("mode") == "looks":
+            raise HTTPException(422, "Only changes have a start year.")
+        return begin_search(dict(d["spec"], since=q.since))
     question, point = q.question.strip(), q.lat is not None and q.lon is not None
     if point and q.changed:
         new = agent.whats_new(q.lat, q.lon)
@@ -289,22 +328,11 @@ def ask(q: Ask):
         return looks(best, spec["title"], spec["countries"], spec["without"], how, spec["min_c"], spec["max_c"], spec["by_min"], spec["by_max"])
     if point:  # the place they picked is one of the examples, and it is checked like the others
         spec["known"].insert(0, dict(name=names.near(q.lat, q.lon)["name"], lat=q.lat, lon=q.lon, half=(160, 160)))
-    name = name_of(spec["what"], spec["countries"], spec.get("region", ""))
-    with lock:
-        d = load(name)
-        if d and d["status"] in ("running", "done"):
-            return public(d)
-        if not room():
-            raise HTTPException(429, "Today's limit for new searches is reached. Saved searches still work.")
-        d = dict(id=name, status="running", step="Starting", title=spec["title"], what=spec["what"], countries=spec["countries"], since=spec["since"],
-                 note="", spec=spec, examples=[], places=[], want=FIRST, flags={}, updated=time.time())
-        save(name, d)
-    start(name)
-    return public(d)
+    return begin_search(spec)
 
 
 def find(name):
-    d = load(name) if re.fullmatch(r"[a-z0-9-]{1,100}", name) else None
+    d = load(name) if re.fullmatch(r"[a-z0-9-]{1,130}", name) else None
     if not d:
         raise HTTPException(404, "No such search.")
     return d
@@ -313,8 +341,8 @@ def find(name):
 @app.get("/changes")
 def saved():
     done = sorted((d for d in everything() if d["status"] == "done"), key=lambda d: -d["updated"])
-    return [dict(id=d["id"], mode=d.get("mode", "changed"), title=d["title"], places=len(d["places"]), cover=d["places"][0]["place"], updated=d["updated"])
-            for d in done if d["places"]]
+    return [dict(id=d["id"], mode=d.get("mode", "changed"), title=d["title"], places=len(fresh(d)), cover=d["places"][0]["place"], updated=d["updated"])
+            for d in done if fresh(d)]
 
 
 @app.get("/changes/{name}")
@@ -358,7 +386,7 @@ def more(name: str):
         d = find(name)
         if not public(d)["more"]:
             return public(d)
-        go = len(d["places"]) < MOST and d.get("pool") != []
+        go = len(fresh(d)) < MOST and d.get("pool") != []
         if go and not room():
             raise HTTPException(429, "Today's limit for new searches is reached. Please try again tomorrow.")
         d.update(want=MOST, note="", **(dict(status="running", step="Looking for more") if go else {}))

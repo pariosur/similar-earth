@@ -456,9 +456,11 @@ The first Amazon search was mostly wrong. It looked for "a cleared forest field"
 
 Growing cities is the weak one. The first India search found mostly warehouses and factories. The agent now looks for new neighborhoods of homes and lists those as wrong answers, but in India homes go up one by one at the edge of a town, and one example was not enough to learn from.
 
+The start year filter works for any year since December 29, 2026. People type "since 2023" or pick the year on the results page. Each start year is its own saved search and reuses the examples and picture checks of the first one. "Since 2019" shows the normal results, because the first pictures are from the summer of 2018. By eye, all 10 solar farms in Andalusia "since 2023" were missing in the 2022 picture. It took 140 s, and gold mines in Peru since 2021 took 68 s.
+
 Not built yet:
 
-- Sign in, the later start year, removing a wrong example, and link previews.
+- Sign in, removing a wrong example, and link previews.
 - Old shared map links, and the featured maps as saved searches.
 
 Screens the mockup does not have yet. Draw them and show Pablo before building:

@@ -147,14 +147,23 @@ def background(countries, n=4000, seed=0, table=TABLE):
     return unpack(r)
 
 
-def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_: None, table=TABLE, after=lambda *_: None, want=SHOWN, each=None, box=()):
+def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_: None, table=TABLE, after=lambda *_: None, want=SHOWN, each=None, box=(), since=0):
     """good: changes of the examples in steps. Returns places with a yes, best first, and every check made.
     after(places, checks) is called at the end of each round, so a page can show what is there so far.
     It stops once it has found as many as want. Every round checks 20, so there can be more.
-    each: at most this many places from one country. box: west, south, east, north limits."""
+    each: at most this many places from one country. box: west, south, east, north limits.
+    since: also ask of every yes if it was there before that year. Those come last, marked old, and do not count towards want."""
     t0 = time.time()
     good, bad, base = [np.asarray(g, "f8") for g in good], [], background(countries, seed=seed, table=table)
     seen, checks = [tuple(p) for p in spots_known], []
+    def look(q):
+        r = agent.check(q[0], q[1], what, lookalikes)
+        if since and r["answer"] == "yes":
+            try:
+                r["old"] = agent.older(q[0], q[1], what, since)
+            except Exception as e:  # shown, because the change itself is real
+                print("date check failed:", repr(e)[:150], flush=True)
+        return r
     ex = ThreadPoolExecutor(2 * SHOWN)  # twice as many as a round needs, in case some are still stuck in the one before
     for k in range(ROUNDS):
         t = time.time()
@@ -162,25 +171,26 @@ def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_
         p = spots(ids)
         ok = inside(p, box)
         ids, v, land, p = [i for i, k in zip(ids, ok) if k], v[ok], land[ok], p[ok]
-        pick = apart(p, seen, SHOWN, land, each, [c["country"] for c in checks if c["answer"] == "yes"])
+        pick = apart(p, seen, SHOWN, land, each, [c["country"] for c in checks if c["answer"] == "yes" and not c["old"]])
         t1 = time.time()
         says = {i: dict(answer="error", change="too slow", cost=0) for i in pick}
-        jobs = {ex.submit(agent.check, p[i][0], p[i][1], what, lookalikes): i for i in pick}
-        for job in agent.done_by(jobs, PATIENCE):
+        jobs = {ex.submit(look, p[i]): i for i in pick}
+        for job in agent.done_by(jobs, PATIENCE * (1.5 if since else 1)):
             try:
                 says[jobs[job]] = job.result()
             except Exception as e:  # one failed picture must not end the search
                 says[jobs[job]]["change"] = str(e)[:80]
         for i, s in says.items():
             seen.append(tuple(p[i]))
-            checks.append(dict(id=ids[i], country=land[i], lon=p[i][0], lat=p[i][1], round=k, answer=s["answer"], change=s["change"], cost=s["cost"], v=v[i]))
+            checks.append(dict(id=ids[i], country=land[i], lon=p[i][0], lat=p[i][1], round=k, answer=s["answer"], change=s["change"], cost=s["cost"], v=v[i], old=s.get("old", False)))
             if s["answer"] in ("yes", "no"):
                 (good if s["answer"] == "yes" else bad).append(v[i])
-        n = sum(c["answer"] == "yes" for c in checks)
+        n = sum(c["answer"] == "yes" and not c["old"] for c in checks)
         log(f"round {k + 1}: search {t1 - t:.1f} s, pictures {time.time() - t1:.1f} s, "
             f"{sum(s['answer'] == 'yes' for s in says.values())} of {len(says)} yes, {n} found, {time.time() - t0:.0f} s")
         w = fit(good, bad, base)
-        yes = sorted((c for c in checks if c["answer"] == "yes"), key=lambda c: -float(rate(c["v"], w)))[:SHOWN]
+        yes = sorted((c for c in checks if c["answer"] == "yes"), key=lambda c: -float(rate(c["v"], w)))
+        yes = [c for old in (False, True) for c in [c for c in yes if c["old"] == old][:SHOWN]]
         after(yes, checks)
         if n >= want or not pick:
             break

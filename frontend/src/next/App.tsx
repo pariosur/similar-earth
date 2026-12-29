@@ -7,6 +7,8 @@ const MapView = lazy(() => import('./MapView'))
 const FIRST = 2018
 const LAST = 2025
 const YEARS = Array.from({ length: LAST - FIRST }, (_, i) => FIRST + 1 + i)
+/** The year of the "before" picture. For "since 2021" that is 2020. */
+const first = (d: Search) => (d.since > FIRST ? d.since - 1 : FIRST)
 const KIND = { changed: 'Changed like', looks: 'Looks like' }
 
 const at = (s: string, more: Record<string, string> = {}) => '?' + new URLSearchParams({ s, ...more })
@@ -238,10 +240,10 @@ const hidden = (): string[] => JSON.parse(localStorage.getItem(HIDDEN) ?? '[]')
 /** Where the line starts, in percent. A new object puts every line back, even when the number is the same. */
 type Line = { x: number }
 
-function YearSwitch({ line, set, year = LAST }: { line: Line; set: (l: Line) => void; year?: number }) {
+function YearSwitch({ line, set, from, year = LAST }: { line: Line; set: (l: Line) => void; from: number; year?: number }) {
   return (
     <div className="flex w-full gap-1 rounded-[14px] bg-card p-1 md:w-72" role="group" aria-label="Which year to show">
-      {([[100, String(FIRST)], [50, 'Both'], [0, String(year)]] as const).map(([x, text]) => (
+      {([[100, String(from)], [50, 'Both'], [0, String(year)]] as const).map(([x, text]) => (
         <button key={x} aria-pressed={x === line.x} onClick={() => set({ x })} className={`h-11 flex-1 rounded-[10px] text-sm font-bold ${x === line.x ? 'bg-gold text-ink' : 'hover:bg-white/10'}`}>
           {text}
         </button>
@@ -285,10 +287,10 @@ function Compare({ d, p, line, year = LAST, stay = false }: { d: Search; p: Plac
     >
       <Picture src={picture(d.id, p.place, year)} alt={`${p.name} in ${year}`} className={shape} />
       <span className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }}>
-        <Picture src={picture(d.id, p.place, FIRST)} alt={`The same place in ${FIRST}`} className={shape} />
+        <Picture src={picture(d.id, p.place, first(d))} alt={`The same place in ${first(d)}`} className={shape} />
       </span>
       {x > 0 && x < 100 && <span className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_4px_#000]" style={{ left: `${x}%` }} />}
-      {x > 25 && <span className="year bottom-2 left-2">{FIRST}</span>}
+      {x > 25 && <span className="year bottom-2 left-2">{first(d)}</span>}
       {x < 75 && <span className="year right-2 bottom-2">{year}</span>}
     </span>
   )
@@ -314,14 +316,35 @@ function Card({ d, p, n, line, to, open }: { d: Search; p: Place; n: number; lin
   )
 }
 
+const GRID = 'grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] md:gap-x-4 md:gap-y-5'
+
+/** Any start year. 2019 is left out because the first pictures are from the summer of 2018, so it would show the same places. */
+function Since({ d }: { d: Search }) {
+  const { busy, error, send } = useAsk()
+  return (
+    <div>
+      <label className="flex h-11 items-center gap-2 text-[13px] font-semibold">
+        New since
+        <select value={d.since} disabled={busy || d.status === 'running'} onChange={(e) => send({ of: d.id, since: Number(e.target.value) })} className="h-11 rounded-[10px] border border-line bg-card px-3 text-base disabled:opacity-60 md:text-sm">
+          {[FIRST, ...YEARS.slice(1)].map((y) => <option key={y} value={y}>{y}</option>)}
+        </select>
+      </label>
+      {error && <p role="alert" className="text-sm">{error}</p>}
+    </div>
+  )
+}
+
 function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void; map: boolean; p?: Place }) {
   const phone = useIsMobile()
   const [country, setCountry] = useState('')
   const [line, setLine] = useState<Line>({ x: 50 })
   const [error, setError] = useState('')
+  const [all, setAll] = useState(false)
   const places = d.places.map((p, i) => ({ p, n: i + 1 })).filter(({ p }) => !hidden().includes(p.place))
   const countries = [...new Set(places.map(({ p }) => p.country))]
-  const shown = places.filter(({ p }) => !country || p.country === country)
+  const here = places.filter(({ p }) => !country || p.country === country)
+  const older = here.filter(({ p }) => p.old)
+  const shown = here.filter(({ p }) => !p.old || all || open?.old)
   const example = d.examples[0]
   const looks = d.mode === 'looks'
   const to = (p?: Place) => at(d.id, { ...(map && { map: '1' }), ...(p && { p: p.place }) })
@@ -335,6 +358,7 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
     </div>
   )
   const detail = open && <Detail d={d} p={open} list={shown.map(({ p }) => p)} to={to} />
+  const card = ({ p, n }: (typeof shown)[number]) => <Card key={p.place} d={d} p={p} n={n} line={line} to={to(p)} open={p === open} />
   const showMore = () => more(d.id).then(set, (e: Error) => setError(e.message))
   return (
     <Page title={d.title} back="">
@@ -345,12 +369,13 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
             {example && !looks && <Picture src={picture(d.id, 'e0', LAST)} alt="" className="w-12 flex-none rounded-[10px]" />}
             <div className="min-w-0 flex-1">
               <div className="tag">{KIND[d.mode]}</div>
-              <div className="text-sm leading-snug font-semibold">{looks ? d.title : `${d.title}, ${FIRST} to ${LAST}`}</div>
+              <div className="text-sm leading-snug font-semibold">{looks || d.since > FIRST ? d.title : `${d.title}, ${FIRST} to ${LAST}`}</div>
             </div>
             <Link to={'?' + new URLSearchParams({ q: d.title })} className="flex h-11 items-center px-1 text-[13px] font-semibold underline">
               Change
             </Link>
           </div>
+          {!looks && <Since d={d} />}
           {countries.length > 1 && (
             <div className="flex gap-2 overflow-x-auto md:flex-wrap" role="group" aria-label="Show one country">
               {['', ...countries].map((c) => (
@@ -377,14 +402,12 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
             </Link>
           </section>
         )}
-        {shown.length > 0 && (
+        {here.length > 0 && (
           <>
             <Warning />
             {d.note && <p className="text-[13px] text-soft">{d.note}</p>}
-            {d.mode === 'changed' && d.since > FIRST && (
-              <p className="text-[13px] text-soft">
-                You asked for changes since {d.since}. We cannot filter by year yet, so some of these are older. Open a place to see it year by year.
-              </p>
+            {d.since > FIRST && (
+              <p className="text-[13px] text-soft">Approximately since {d.since}. Dates come from yearly pictures, with above 70% accuracy in our tests.</p>
             )}
             {phone && !map && yours && <div className="sticky top-0 z-10 -mx-5 bg-ink px-5 py-2">{yours}</div>}
             <div className="flex flex-wrap items-start gap-6">
@@ -392,14 +415,22 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
                 <div className="flex min-w-0 flex-[3_1_480px] flex-col gap-5">
                   {d.mode === 'changed' && (
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                      <YearSwitch line={line} set={setLine} />
+                      <YearSwitch line={line} set={setLine} from={first(d)} />
                       <p className="text-[13px] text-soft">Slide across a picture to compare.</p>
                     </div>
                   )}
-                  <div className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] md:gap-x-4 md:gap-y-5">
-                    {shown.map(({ p, n }) => <Card key={p.place} d={d} p={p} n={n} line={line} to={to(p)} open={p === open} />)}
+                  <div className={GRID}>
+                    {shown.filter(({ p }) => !p.old).map(card)}
                   </div>
                   {d.more && <button className="btn" onClick={showMore}>Show more</button>}
+                  {older.length > 0 && d.status !== 'running' && (
+                    <>
+                      <button className="flex h-11 w-fit items-center text-sm font-semibold underline" aria-expanded={shown.some(({ p }) => p.old)} onClick={() => (open?.old && go(to()), setAll(!shown.some(({ p }) => p.old)))}>
+                        {shown.some(({ p }) => p.old) ? 'Hide' : 'Show'} {older.length} that look{older.length === 1 && 's'} older
+                      </button>
+                      <div className={GRID}>{shown.filter(({ p }) => p.old).map(card)}</div>
+                    </>
+                  )}
                   {error && <p role="alert" className="text-sm">{error}</p>}
                 </div>
               )}
@@ -504,11 +535,11 @@ function Detail({ d, p, list, to }: { d: Search; p: Place; list: Place[]; to: (p
       ) : (
         <>
           <Compare d={d} p={p} line={line} year={year} stay />
-          <YearSwitch line={line} set={setLine} year={year} />
+          <YearSwitch line={line} set={setLine} from={first(d)} year={year} />
           <div className="rounded-[14px] bg-card p-3">
-            <h3 className="text-[13px] font-semibold">Compare {FIRST} with</h3>
-            <div className="mt-2 flex gap-1" role="group" aria-label={`Year to compare with ${FIRST}`}>
-              {YEARS.map((y) => (
+            <h3 className="text-[13px] font-semibold">Compare {first(d)} with</h3>
+            <div className="mt-2 flex gap-1" role="group" aria-label={`Year to compare with ${first(d)}`}>
+              {YEARS.filter((y) => y > first(d)).map((y) => (
                 <button key={y} aria-pressed={y === year} aria-label={String(y)} onClick={() => setYear(y)} className={`h-11 flex-1 rounded-[10px] text-xs font-bold ${y === year ? 'bg-gold text-ink' : 'hover:bg-white/10'}`}>
                   {`'${y % 100}`}
                 </button>

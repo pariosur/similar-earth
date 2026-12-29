@@ -64,6 +64,18 @@ def check(lon, lat, what, lookalikes, near=True):
     return dict(r, change=r["after"], answer={what: "yes", "too unclear": "unsure"}.get(r["kind"], "no"))
 
 
+THERE = """These are two satellite pictures of the same place, about 2.5 km wide, 10 m per pixel. The first is from {a}, the second from {b}. The yellow box is 320 m wide.
+By the second date, {what} covers the yellow box or part of it.
+Question: was at least half of that part already there in the first picture?
+Colours can differ because of light, season and crops. Judge the shapes and what the ground is used for.
+Answer "unsure" only when the pictures are too cloudy or unclear to tell."""  # word for word from since_test.py: 86 of 120 right
+
+
+def older(lon, lat, what, since):
+    """Was it already there the year before? Unsure counts as no, so the place is shown."""
+    return judge(lon, lat, what, since - 1, AFTER, THERE, "there_")["answer"] == "yes"
+
+
 SCHEMA = obj(
     mode={"type": "STRING", "enum": ["changed", "looks"]},
     decision={"type": "STRING", "enum": ["search", "ask", "refuse"]},
@@ -85,12 +97,12 @@ message: for "ask", one short question. For "refuse", one plain sentence saying 
 options: for "ask", 2 to 4 short answers. Otherwise empty.
 what: the thing to look for as a singular phrase with "a" or "an", such as "a solar farm". If the question is about losing something, say what was there in 2018 and what is there now, such as "a farm field that was dense forest in 2018" for deforestation. If the question is broad, name the one thing most people picture, such as "a new neighborhood of homes" for growing cities, and list the other kinds, such as warehouses and factories, as lookalikes.
 lookalikes: 3 to 6 other things that could be mistaken for it in a satellite picture and are not what they asked for, each a short plural phrase. Include natural ones if there are any. Never list a kind of the thing itself, or something that looks the same from above, such as a copper mine for a gold mine. If "what" says what was there in 2018, add the same result from another start, such as "farm fields that were already pasture or open land in 2018".
-title: a short, clean title, such as "New solar farms in Chile". No personal details from the question.
+title: a short, clean title, such as "New solar farms in Chile". Leave years out. No personal details from the question.
 countries: two-letter ISO codes of the area asked for. Empty means the whole world.
 region: the name of the area if it is not made of whole countries, such as "Amazon", "Andalusia" or "Sahel". Then countries lists the ones it lies in. Otherwise empty.
 box: for a region, its west, south, east and north limits in degrees. If its shape is irregular, choose the box around its core, so that most of the box is really in the region. Otherwise empty.
 example_countries: if countries is empty, 4 countries where this has happened often since 2018. Otherwise empty.
-since: the first year they care about, from 2018 to 2025. Use 2018 if they do not say.
+since: the first year they care about, from 2018 to 2025, such as 2021 for "since 2021" and 2022 for "after 2021". Use 2018 if they do not say.
 tags: 1 to 4 ways that OpenStreetMap maps this thing. Each is a list of key and value pairs that must all match. Use real, common tags, most specific first.
 known: up to 12 real places where this appeared after 2018, inside the area asked for, with your best coordinates. Only ones you are confident about. May be empty.
 The rest is for "looks" only. For "changed" use null, empty lists and "any".
@@ -195,7 +207,7 @@ def inside(p, box):
 def understand(question, saved=()):
     """saved: things people searched for before. Using the same words for the same thing finds the saved search instead of paying again."""
     same = f'\nIf one of these means the same as what they ask for, use it word for word as "what": {json.dumps(sorted(saved)[:300])}' if saved else ""
-    out, cost, seconds = gemini(PROMPT + json.dumps(question[:500]) + same, SCHEMA)
+    out, cost, seconds = gemini(PROMPT + json.dumps(question[:500]) + f"\nThis year is {time.gmtime().tm_year}." + same, SCHEMA)
     # everything below goes into a map query, so keep only what a tag or a country code can hold
     for k in ("countries", "example_countries", "without"):
         out[k] = [c.upper() for c in out[k] if re.fullmatch(r"[A-Za-z]{2}", c)]
