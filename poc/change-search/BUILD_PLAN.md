@@ -2,7 +2,7 @@
 
 ## In short
 
-A person types a change, such as "new gold mines in Peru". The app shows about 20 places where that happened between 2018 and 2024, each with a before and after picture.
+A person types a change, such as "new gold mines in Peru". The app shows about 20 places where that happened between 2018 and 2025, each with a before and after picture.
 
 ```text
 Question
@@ -31,6 +31,7 @@ Everything below comes from two regions: Madre de Dios in Peru (gold mines) and 
 
 What these numbers do not cover:
 
+- These tests compared 2018 with 2024, because the solar map stops in mid 2024. The app uses 2025. One earlier mining run with 2025, at 640 m, scored a little higher than 2024, but the full flow has not been run with 2025.
 - The agent in the test was Claude with web search and OpenStreetMap, not Gemini. Phase 1 repeats it with Gemini.
 - The agent was only tried on solar farms. The Peru runs started from the mining map.
 - The learning rounds ran in one half of a region and were graded in the other half. The app searches and learns in the same area.
@@ -43,7 +44,7 @@ What these numbers do not cover:
 | Decision | Choice | Why |
 |---|---|---|
 | First area | South America | It holds the mining case, it has a mining map and a solar map to grade against, and it is small enough to store in full. |
-| Years | 2018 and 2024 only | Each pair of years needs its own table. |
+| Years | 2018 and 2025 only | 2025 is the newest AlphaEarth year. Each pair of years needs its own table. |
 | Square size | 320 m | It matched 80 m once look-alikes were removed, with 16 times less data. |
 | What is stored | Every land square | About 174 million rows. Nothing subtle is dropped. The "10% that changed most" cut is only needed for a world table. |
 | Where it runs | A new Python service on Cloud Run, with Firestore for saved searches | Costs close to nothing when idle, needs no key file on the server, and does not touch the current app. |
@@ -78,7 +79,7 @@ How it finds places:
 
 1. Google Search grounding for names and dates.
 2. OpenStreetMap for exact coordinates. In the Spain test, news and company pages gave dates but only named the town. OpenStreetMap gave every usable solar coordinate.
-3. `judge.py` checks every candidate in the 2018 and 2024 pictures. Only a "yes" becomes an example.
+3. `judge.py` checks every candidate in the 2018 and 2025 pictures. Only a "yes" becomes an example.
 4. Stop at 5 checked examples, or after 2 minutes.
 
 Whether search grounding can be combined with custom tools or a fixed answer format in one Gemini call is unchecked. If it cannot, make two calls: one to search, one to shape the answer.
@@ -105,9 +106,9 @@ Test it on three questions: new solar farms in Spain, new gold mines in Peru, an
 
 Build `change/load.py` from `prep.py`.
 
-- About 3,650 AlphaEarth files per year cover the continent, across 16 map zones. Read the 320 m overview of each file for 2018 and 2024. Each read is about 4 MB. At the speed seen in the Spain download this takes roughly 15 to 30 minutes.
+- About 3,650 AlphaEarth files per year cover the continent, across 16 map zones. Read the 320 m overview of each file for 2018 and 2025. Each read is about 4 MB. At the speed seen in the Spain download this takes roughly 15 to 30 minutes.
 - Keep a square only if its centre lies inside its own 6-degree zone, so that overlapping zones do not store it twice. Drop squares that are masked in either year or that are not land.
-- For each square: convert both years, scale each to unit length, subtract 2018 from 2024, and store the 64 differences as 8-bit values. Use one step size for every number, taken from the 99.99th percentile, and save it beside the table. Testing showed no loss from this.
+- For each square: convert both years, scale each to unit length, subtract 2018 from 2025, and store the 64 differences as 8-bit values. Use one step size for every number, taken from the 99.99th percentile, and save it beside the table. Testing showed no loss from this.
 
 | Column | Type | Use |
 |---|---|---|
@@ -143,7 +144,7 @@ The weights come from `fit()` in `loop.py`: a linear rule between the good and t
 
 **If examples from another country do much worse:** keep the search, but have the agent prefer examples from the area being searched.
 
-Grading maps: Amazon Mining Watch covers the Amazon basin only. Global Renewables Watch covers solar worldwide to mid 2024. Both miss real sites, so check the "wrong" ones by eye.
+Grading maps: Amazon Mining Watch covers the Amazon basin only. Global Renewables Watch covers solar worldwide to mid 2024, so solar farms built after that will look like mistakes. Both maps also miss real sites. Check the "wrong" ones by eye.
 
 ## Phase 3: the service
 
@@ -170,7 +171,7 @@ Expected time for the rounds: 1 to 2 minutes. Fetching two new pictures took abo
 
 Show the first round's "yes" places straight away and let the list improve while the person looks around.
 
-Pictures come from Sentinel-2 through the Microsoft Planetary Computer, using the clearest May to September scene of each year. For South America, check that this season works outside the Amazon, since it was chosen for Peru and Spain. Show "Contains modified Copernicus Sentinel data 2018 and 2024" with every picture. Do not use the EOX pictures from the first report, because their licence is non-commercial.
+Pictures come from Sentinel-2 through the Microsoft Planetary Computer, using the clearest May to September scene of each year. For South America, check that this season works outside the Amazon, since it was chosen for Peru and Spain. Show "Contains modified Copernicus Sentinel data 2018 and 2025" with every picture. Do not use the EOX pictures from the first report, because their licence is non-commercial.
 
 ## Phase 4: the page
 
@@ -185,7 +186,7 @@ A new "What changed" tab beside "Find places", opened by default once phase 6 is
 
 Always say that results come from satellite data and an AI check, and that they are not confirmed on the ground. This matters most for gold mining, where a wrong label could accuse someone.
 
-It must work on a phone, by keyboard and with a screen reader. The slider needs a plain "2018 / 2024" switch as well.
+It must work on a phone, by keyboard and with a screen reader. The slider needs a plain "2018 / 2025" switch as well.
 
 ## Phase 5: the knowledge base
 
