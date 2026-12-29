@@ -2,7 +2,7 @@
 
 ## In short
 
-A person types a change, such as "new gold mines in Peru". The app shows about 20 places where that happened between 2018 and 2025, each with a before and after picture.
+A person types a change, such as "new gold mines in Peru". The app shows about 20 places where that happened between 2018 and 2025, each with a before and after picture. People can also ask for a later start, such as "since 2021", and get approximate dates.
 
 ```text
 Question
@@ -16,9 +16,17 @@ Question
 
 The app covers the whole world at launch. South America is loaded first, only as a check on accuracy before paying the time and money to load the rest. The build has six phases. Phases 1 and 2 test the parts that are still unproven, and each has a pass mark. If one fails, stop and talk to Pablo before building further.
 
-**For Pablo to confirm:** hosting the change search service on Google Cloud Run. Only the new search runs there. The current app stays on its server.
+**For Pablo to confirm**
 
-**Agreed:** a limit of $5 a day on new searches, and one free new search per visitor before they need an account.
+1. Hosting the change search service on Google Cloud Run. Only the new search runs there. The current app stays on its server.
+2. 3 new searches a day for people who are signed in.
+
+**Agreed**
+
+- A limit of $5 a day on new searches.
+- One free new search per visitor, then they need an account.
+- "Since 2021" as an approximate filter, with a notice about its accuracy.
+- A notice on every list that some results will be wrong.
 
 **What a visitor sees**
 
@@ -37,6 +45,7 @@ Someone who asks the same thing later sees the finished list at once. These time
 |---|---|---|
 | Storing the world's change numbers | about $2.50 a month | Always |
 | A new search | about $0.30 to $0.65 now, $0.60 to $0.95 from January 1, 2027 | Only when someone runs one |
+| A later start year, such as "since 2021" | up to $0.15 more now, $0.30 from January 1, 2027 | Only when someone asks for it |
 | Opening a saved search | Close to nothing | |
 | Daily limit | $5 a day, so at most about $150 a month | Only if the limit is reached every day |
 
@@ -94,6 +103,7 @@ At $0.0038 a check this adds up to $0.15 to a search, or $0.30 from January 1, 2
 - The agent was only tried on solar farms. The Peru runs started from the mining map.
 - The learning rounds ran in one half of a region and were graded in the other half. The app searches and learns in the same area.
 - The solar results were checked by eye by the same agent that ran the test, and it knew what the map said. Phase 2 uses a blind check.
+- "Since" was only tested for 2021, on mines and solar farms.
 - BigQuery ran on made-up numbers.
 - Gemini said "solar farm" at 46 places the map does not have. Most look right. Some are wrong, including a quarry and some greenhouses.
 
@@ -154,6 +164,8 @@ When to ask the person a question: only when different answers would lead to dif
 Test it on three questions: new solar farms in Spain, new gold mines in Peru, and new reservoirs in Brazil. The agent never sees the grading maps. Grade the first two with the maps plus pictures, and the third with pictures.
 
 **Pass:** for each question, at least 5 examples survive the picture check, at least 8 in 10 of those are right, and it takes under 2 minutes.
+
+Also run the Flash-Lite check again with the look-alikes named in the question. This does not affect the pass mark.
 
 **If it fails:** try a stronger Gemini model. If that fails too, start each common change from a prepared list of examples, and use the web only for the rest.
 
@@ -251,12 +263,12 @@ A new "What changed" tab beside "Find places", opened by default once phase 6 is
 - **Later start year:** results that look older sit behind one link, and the list says "approximately since 2021".
 - **Empty or failed:** say what happened and what to try. "We found 6 places in Uruguay. Search nearby countries too?"
 
-Tell people plainly that the app makes mistakes. Show these lines next to the results, not only on an about page:
+Tell people plainly that the app makes mistakes. This matters most for gold mining, where a wrong label could accuse someone. Show these lines next to the results, not only on an about page:
 
 - Every result list, including saved and shared ones: "Found by AI from satellite data. Some results will be wrong. Nobody has checked these places on the ground."
 - Lists with a later start year, as well: "Dates are approximate, with above 70% accuracy in our tests."
 
-The 70% is from `since_test.py`: 86 of 120 places right, or 72%. It covers dates only, not whether the change is real. Update the line if a later test gives a different number. This matters most for gold mining, where a wrong label could accuse someone.
+The 70% is from `since_test.py`: 86 of 120 places right, or 72%. It covers dates only, not whether the change is real. Update the line if a later test gives a different number.
 
 It must work on a phone, by keyboard and with a screen reader. The slider needs a plain "2018 / 2025" switch as well.
 
