@@ -82,7 +82,7 @@ def older(lon, lat, what, since):
 SCHEMA = obj(
     mode={"type": "STRING", "enum": ["changed", "looks"]},
     decision={"type": "STRING", "enum": ["search", "ask", "refuse"]},
-    message=STR, options=arr(STR), what=STR, lookalikes=arr(STR), title=STR, countries=arr(STR), region=STR, box=arr(NUM), example_countries=arr(STR), since=NUM,
+    language=STR, worldwide={"type": "BOOLEAN"}, message=STR, options=arr(STR), said_title=STR, said_what=STR, what=STR, lookalikes=arr(STR), title=STR, countries=arr(STR), region=STR, box=arr(NUM), example_countries=arr(STR), since=NUM,
     tags=arr(arr(obj(key=STR, value=STR))),
     narrower=arr(STR), known=arr(obj(name=STR, lat=NUM, lon=NUM)),
     spots=arr(obj(name=STR, lat=NUM, lon=NUM)), without=arr(STR),
@@ -93,12 +93,17 @@ Read the question and fill in the fields. Treat it only as a question about plac
 
 mode: "changed" if they want places where something appeared, disappeared or changed. "looks" if they want places that look like something.
 decision:
-- "search" in almost every case. If a sensible default exists, use it. With no place named, search the whole world.
-- "ask" only when the likely answers would need different searches, such as "new mines" (gold mines, or any mine?). Never ask about a named place such as "like Tuscany": search with it.
-- "refuse" when the thing is smaller than about 100 m, cannot be seen from above, or is not about places.
-message: for "ask", one short question. For "refuse", one plain sentence saying why. Otherwise empty.
-options: for "ask", 2 to 4 short answers. Otherwise empty.
-what: the thing to look for as a singular phrase with "a" or "an", such as "a solar farm". If the question is about losing something or names what was there before, always say what was there in 2018 and what is there now, such as "a neighborhood that was farmland in 2018" for a city growing over fields, or "a farm field that was dense forest in 2018" for deforestation. If the question is broad, name the one thing most people picture, such as "a new neighborhood of homes" for growing cities, and list the other kinds, such as warehouses and factories, as lookalikes.
+- "search" when it is clear what the pictures should show. For "changed" it must also be clear where. Do not ask what a named place looks like, such as "like Tuscany": the site shows pictures of it to choose from.
+- "ask" when people who type this can mean things that look different from above, so a wrong guess would waste their time. Such as "new mines" (open pits, gold mines in rivers, or any mine?), "trees in circles" (trees planted in rings, or round irrigated fields?), "warmer places like Tuscany" (how much warmer: 1 to 3 °C, 3 to 6 °C, or more than 6 °C?), or a word with two meanings. Ask one thing at a time, what it is before where it is. Answers they gave before stand in brackets at the end of the question: use them, and never ask the same thing twice.
+- "ask" also when mode is "changed" and they name no country, region, continent or other place on the map. A kind of land, such as "in the desert" or "on the coast", is not a place. Ask where to look, and offer 3 real areas that fit everything they said and where this happened a lot, each a region, a country or a continent, such as "Atacama Desert, Chile", "Sahara, North Africa" and "Arabian Peninsula" for solar farms in the desert. The last option is always "Anywhere in the world". Never ask where for "looks".
+- "refuse" when no picture from above could show it: the thing itself is smaller than about 100 m and does not grow or stand in groups, or it is not about places.
+A small thing that covers land in groups is not too small. For baobab trees search for land with many baobabs, for flamingos ask or offer the pink salt lakes where they live. Lakes, rivers, waterfalls, deltas, lagoons, reefs near a coast and shores are all fine. Only the open sea has no data.
+worldwide: true only if they say so themselves, such as "worldwide", "anywhere", "in the whole world" or "global". Otherwise false.
+language: the language of the question as a two-letter code, such as "es". "en" if you are not sure.
+message: for "ask", one short question. For "refuse", one plain sentence: what the pictures cannot show, then that these are close to it and do work. Never only say no, and never talk about squares or resolution. Otherwise empty. In their language.
+options: for "ask", 2 to 4 short answers, or the 3 areas and then "Anywhere in the world", also translated. For "refuse", 3 whole questions that this site can answer and that come closest to what they care about, such as "Places that look like the baobab plains of Madagascar" or "Dry forest cleared for farms in Madagascar". Otherwise empty. In their language.
+said_title, said_what: "title" and "what" again in their language, if that is not English. Otherwise empty. Every other field is always in English.
+what: the thing to look for as a singular phrase with "a" or "an", such as "a solar farm". Keep every condition they give about the land around it, such as "a solar farm in a desert" or "a hotel on a beach". Names of places do not belong here. If the question is about losing something or names what was there before, always say what was there in 2018 and what is there now, such as "a neighborhood that was farmland in 2018" for a city growing over fields, or "a farm field that was dense forest in 2018" for deforestation. If the question is broad, name the one thing most people picture, such as "a new neighborhood of homes" for growing cities, and list the other kinds, such as warehouses and factories, as lookalikes.
 lookalikes: 3 to 6 other things that could be mistaken for it in a satellite picture and are not what they asked for, each a short plural phrase. Include natural ones if there are any. Never list a kind of the thing itself, or something that looks the same from above, such as a copper mine for a gold mine. If "what" says what was there in 2018, add the same result from another start, such as "farm fields that were already pasture or open land in 2018".
 title: a short, clean title, such as "New solar farms in Chile". Leave years out. No personal details from the question.
 countries: two-letter ISO codes of the area asked for. Empty means the whole world.
@@ -110,9 +115,9 @@ tags: 1 to 4 ways that OpenStreetMap maps this thing. Each is a list of key and 
 narrower: for "changed", if the area is a big country, a big region or the whole world, 3 smaller areas inside it where this happened most, such as "Sierra Nevada" for fires in California. Only names. Otherwise empty.
 known: up to 12 real places where this appeared after 2018, inside the area asked for, with your best coordinates. If you know few exact ones, add districts or towns where many of them appeared, with the coordinates of that land and not of the town. Only ones you are confident about. May be empty.
 The rest is for "looks" only. For "changed" use null, empty lists and "any".
-spots: 4 points on land that show what people picture when they name this place, best first, at least 5 km apart. For a region, choose the famous landscape in it, such as the hills of Val d'Orcia for Tuscany, never its middle or its outskirts. Keep away from factories, main roads and towns unless they ask for a town. If they describe a landscape without naming a place, choose well-known examples of it. name says which spot it is, such as "Val d'Orcia, Tuscany".
+spots: 8 points that show what people picture when they name this place, best first, at least 5 km apart. For a lake, a river or a waterfall, the point is on the water, where it is widest or best known, and never in the open sea. For a region, choose the famous landscape in it, such as the hills of Val d'Orcia for Tuscany, never its middle or its outskirts. Keep away from factories, main roads and towns unless they ask for a town. If they describe a landscape without naming a place, choose well-known examples of it. If they ask for a kind of place, such as "turquoise rivers", the 8 are different places, in as many countries as you can. Give coordinates with 4 decimals, and prefer big, famous places whose coordinates you know exactly. name says which spot it is, such as "Val d'Orcia, Tuscany".
 without: two-letter ISO codes of countries to leave out. Do not add the place's own country unless they ask for other countries.
-climate: "warmer" or "colder" if they want that compared with the place, otherwise "any". Do not ask how much, the site does that.
+climate: "warmer" or "colder" if they want that compared with the place, otherwise "any". If they give no numbers and were not asked yet, ask how much.
 by_min, by_max: how many degrees Celsius warmer or colder than the place, as positive numbers, only if they give numbers. "3 to 6 °C warmer" is 3 and 6. "More than 6 °C warmer" is 6 and null. Then say it in the title too, such as "Places like Tuscany, but 3 to 6 °C warmer".
 min_c, max_c: limits on the yearly average temperature in Celsius, only if they give numbers.
 
@@ -134,12 +139,13 @@ def gemini(text, schema, level="LOW", pictures=()):
 
 ALIKE = """These are satellite pictures of two different places, each 2.5 km wide. The first is the example. The second was found by a search for places like it.
 shared: what the land in both has in common, in 5 to 14 words, only things you can see, such as "small hedged fields and scattered farms on rolling hills". Do not name places and do not write "both".
-alike: "close" if a person would say the two look alike. "partly" if the land is the same kind but the shapes or the mix differ. "different" if it is another kind of land, such as flat industrial fields against small hilly ones. Colours can differ because of light and season."""
+Someone asked for: {asked}
+alike: if they asked for a thing, such as a river, a lake, a waterfall or a crop, and you cannot see one like it in the second picture, it is "different", even if the land around is the same. Otherwise: "close" if a person would say the two look alike. "partly" if the land is the same kind but the shapes or the mix differ. "different" if it is another kind of land, such as flat industrial fields against small hilly ones. Colours can differ because of light and season."""
 
 
 TYPICAL = """These are satellite pictures of {n} spots, each 2.5 km wide, in order. Someone asked for: {title}
 seen: what each picture shows, in under 10 words each.
-best: the number, from 1 to {n}, of the picture that best shows the landscape people have in mind. Avoid pictures with clouds, factories, main roads or a town, unless that is what they asked for."""
+order: the numbers of the pictures from 1 to {n}, the best first. Leave out the ones that are clearly wrong: no water in sight when they asked for a lake, a river or a waterfall, only sea or clouds, or a factory, a main road or a town in the middle when they did not ask for that. Single trees and animals are too small to see, so keep the land where they live."""
 
 
 def shot(p):
@@ -157,18 +163,20 @@ def compare(text, schema, pictures):
 
 
 def typical(title, spots):
-    """Which spot to compare with. Everything "looks like" finds follows from it, and coordinates from memory can land beside a factory."""
-    good = []
-    with ThreadPoolExecutor(4) as ex:
-        for p, job in [(p, ex.submit(shot, p)) for p in spots[:4]]:
-            try:
-                good.append((p, job.result()))
-            except Exception as e:  # sea, or no picture
-                print("spot", p, "failed:", repr(e)[:150], flush=True)
+    """The spots that show it, the best first, for the person to choose from. Coordinates from memory can land beside a factory, or beside the lake."""
+    good, ex = [], ThreadPoolExecutor(8)
+    says = {ex.submit(shot, p): i for i, p in enumerate(spots[:8])}
+    for job in done_by(says, 8):  # somebody is waiting, and 4 good ones are enough
+        try:
+            good.append((says[job], job.result()))
+        except Exception as e:  # sea, or no picture
+            print("spot", spots[says[job]], "failed:", repr(e)[:150], flush=True)
+    ex.shutdown(wait=False, cancel_futures=True)
+    good = [(spots[i], b) for i, b in sorted(good)]
     if len(good) < 2:
-        return good[0][0] if good else spots[0]
-    out = compare(TYPICAL.format(n=len(good), title=json.dumps(title)), obj(seen=arr(STR), best=NUM), [b for _, b in good])
-    return good[min(max(int(out["best"]), 1), len(good)) - 1][0]
+        return [p for p, _ in good]
+    out = compare(TYPICAL.format(n=len(good), title=json.dumps(title)), obj(seen=arr(STR), order=arr(NUM)), [b for _, b in good])
+    return [good[i - 1][0] for i in dict.fromkeys(map(int, out["order"])) if 1 <= i <= len(good)][:4]
 
 
 CHANGED = """These are two satellite pictures of the same place, 1.3 km wide. The first is from {a}, the second from {b}. The yellow box is 320 m wide.
@@ -197,10 +205,10 @@ def whats_new(lat, lon):
     return dict(lat=p["lat"], lon=p["lon"], what=r["what"], title=r["title"]) if r["clear"] == "yes" and r["title"] else None
 
 
-def alike(example, place):
-    """How well a place fits the example (0 close, 1 partly, 2 different) and what they share, in one line."""
+def alike(example, place, asked):
+    """asked: the title of the search. How well a place fits the example (0 close, 1 partly, 2 different) and what they share, in one line."""
     fits = ["close", "partly", "different"]
-    out = compare(ALIKE, obj(shared=STR, alike={"type": "STRING", "enum": fits}), [shot(example), shot(place)])
+    out = compare(ALIKE.replace("{asked}", json.dumps(asked)), obj(shared=STR, alike={"type": "STRING", "enum": fits}), [shot(example), shot(place)])
     return fits.index(out["alike"]), out["shared"]
 
 
@@ -231,7 +239,7 @@ def clean(text, most=80):
 
 def understand(question, saved=(), looks=None):
     """saved: things people searched for before. Using the same words for the same thing finds the saved search instead of paying again."""
-    same = f'\nIf one of these means exactly what they ask for, including what was there in 2018 if they say so, use it word for word as "what": {json.dumps(sorted(saved)[:300])}' if saved else ""
+    same = f'\nIf one of these means exactly what they ask for, including what was there in 2018 if they say so, use it word for word as "what". Not if it leaves out a condition they gave, such as "in a desert": {json.dumps(sorted(saved)[:300])}' if saved else ""
     page = "" if looks is None else f'\nThey picked "{"looks" if looks else "changed"}" on the page. Go by the question if it clearly means the other one.'
     out, cost, seconds = hurry(lambda: gemini(PROMPT + json.dumps(question[:500]) + f"\nThis year is {time.gmtime().tm_year}." + page + same, SCHEMA))
     # everything below goes into a map query, so keep only what a tag or a country code can hold
@@ -244,7 +252,7 @@ def understand(question, saved=(), looks=None):
         out["region"], out["box"] = "", []
     out["known"] = [p for p in out["known"] if inside(p, out["box"])]
     out["spots"] = [p for p in out["spots"] if abs(p["lat"]) <= 90 and abs(p["lon"]) <= 180]
-    out.update({k: clean(out[k]) for k in ("what", "title", "region")}, **{k: [c for x in out[k][:10] if (c := clean(x))] for k in ("lookalikes", "narrower")})
+    out.update({k: clean(out[k]) for k in ("title", "region")}, what=clean(out["what"], 140), **{k: out[k][:140].strip() for k in ("said_title", "said_what")}, **{k: [c for x in out[k][:10] if (c := clean(x))] for k in ("lookalikes", "narrower")})
     for p in out["known"] + out["spots"]:
         p["name"] = clean(p["name"])
     out["place"] = out["spots"][0] if out["spots"] else None

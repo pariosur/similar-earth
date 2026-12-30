@@ -18,7 +18,8 @@ export interface Place {
 export interface Search {
   id: string
   mode: 'changed' | 'looks'
-  status: 'running' | 'done' | 'none' | 'failed'
+  /** check: it found examples and waits for a yes. */
+  status: 'running' | 'check' | 'done' | 'none' | 'failed'
   step: string
   title: string
   since: number
@@ -46,12 +47,14 @@ export interface Saved {
 
 /** The agent did not search. It asks something back, says what it is about to look for, or says why it cannot. */
 export interface Reply {
-  status: 'ask' | 'refuse' | 'confirm' | 'signin'
+  status: 'ask' | 'refuse' | 'confirm' | 'choose' | 'signin'
   title?: string
   /** Send this back to start the search. */
   go?: string
   message: string
   options: string[]
+  /** For "looks like": the places it is fetching pictures of, before spots() says which ones to choose from. */
+  trying?: string[]
   lat?: number
   lon?: number
 }
@@ -67,7 +70,19 @@ async function call<T>(path: string, body?: object, method = 'POST'): Promise<T>
   throw new Error(typeof detail === 'string' ? detail : 'Something went wrong. Please try again.')
 }
 
-export const ask = (q: { question?: string; lat?: number; lon?: number; changed?: boolean; looks?: boolean; of?: string; since?: number; sure?: boolean; go?: string }) => call<Search | Reply>('/changes', q)
+export const ask = (q: { question?: string; lat?: number; lon?: number; changed?: boolean; looks?: boolean; of?: string; since?: number; sure?: boolean; go?: string; spot?: number; agree?: boolean; leave_out?: string[] }) => call<Search | Reply>('/changes', { ...q, session: visit() })
+/** A random name for this visit, gone when the tab closes, so what somebody asks one after the other stays together. */
+function visit() {
+  const fresh = crypto.randomUUID().replaceAll('-', '')
+  try {
+    const old = sessionStorage.getItem('visit') ?? fresh
+    sessionStorage.setItem('visit', old)
+    return old
+  } catch {
+    return fresh // private windows may not keep it
+  }
+}
+export const spots = (go: string) => call<{ spots: string[] }>(`/spots/${go}`).then((x) => x.spots)
 export const saved = () => call<Saved[]>('/changes')
 export const more = (id: string) => call<Search>(`/changes/${id}/more`, {})
 export const flag = (id: string, place: string) => call(`/changes/${id}/flag`, { place })
@@ -75,6 +90,7 @@ export const near = (lat: number, lon: number) => call<Pick<Place, 'name' | 'reg
 export const find = (q: string) => call<{ lat?: number; lon?: number }>(`/find?q=${encodeURIComponent(q)}`)
 /** A map from the first version of the app, opened as a search. */
 export const oldMap = (id: string) => call<Search>(`/old/${encodeURIComponent(id)}`)
+export const spotPicture = (go: string, n: number) => `/spots/${go}/${n}.jpg`
 export const picture = (id: string, place: string, year: number) => `/changes/${id}/${place}/${year}.jpg`
 
 /** The visitor or the signed-in person. */

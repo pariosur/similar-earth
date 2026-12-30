@@ -40,7 +40,13 @@ V.agent.understand = lambda q, saved, looks: dict(spec)
 V.agent.examples, V.S.search = examples, search
 V.names.near = lambda lat, *_: dict(name="Near X", region=f"R{lat}", country="C")
 V.start = lambda name: V.work(name)  # at once, not in a thread
-ask, visitor = lambda: V.ask(V.Ask(question="secret words", sure=True)), lambda ip: SimpleNamespace(client=SimpleNamespace(host=ip), cookies={})
+def yes(r, **k):  # to the examples of a change search
+    if "id" in r and V.one(r["id"])["status"] == "check":  # it ran at once, so r is already old
+        r = V.ask(V.Ask(go=r["id"], agree=True, **k))
+    return r
+
+
+ask, visitor = lambda: yes(V.ask(V.Ask(question="secret words", sure=True))), lambda ip: SimpleNamespace(client=SimpleNamespace(host=ip), cookies={})
 
 
 def refused(f, code):
@@ -102,7 +108,23 @@ V.agent.examples = lambda s, count: examples(s, 2)
 name = ask()["id"]
 assert tables[-1] == ("change.world", 8, 2) and "less certain" in V.one(name)["note"], "few examples: borrow from the same change elsewhere"
 
+spec.update(countries=["FJ"])
+V.DAY_LIMIT = 9  # until the limits are tested below
+V.agent.examples = examples
+V.ask(V.Ask(question="mines", sure=True))
+d, n = V.ask(V.Ask(question="mines", sure=True)), len(tables)
+assert d["status"] == "check" and len(d["examples"]) == 6 and not d["places"] and V.ask(V.Ask(question="mines", sure=True)) == d and len(tables) == n, "it shows the examples and waits"
+assert yes(d, leave_out=[f"e{i}" for i in range(5)])["status"] in ("done", "running")
+V.save(d["id"], dict(V.load(d["id"]), status="check", places=[], examples=V.load(d["id"])["examples"][:2]))
+assert yes(d, leave_out=["e0", "e1"])["status"] == "ask" and V.one(d["id"])["status"] == "check", "nothing left to compare with"
+yes(d, leave_out=["e0", "e7", "../x"])
+assert [e["place"] for e in V.one(d["id"])["examples"]] == ["e1"] and tables[-1][2] == 1, "the one they took out is not used, and the other keeps its number"
+assert V.ask(V.Ask(go=d["id"], agree=True)).get("status") != "check"
+
 spec.update(countries=[], what="a dam")
+r = ask()
+assert (r["status"], r["options"][-1]) == ("ask", "Anywhere in the world"), "the whole world only if they say so"
+spec.update(worldwide=True)
 V.agent.examples = lambda s, count: examples(s, 0)
 assert V.one(ask()["id"])["status"] == "none"
 V.agent.examples = examples
@@ -148,11 +170,11 @@ os.remove(f"{V.SAVED}/loop.json")
 V.start = lambda name: V.compare(name) if V.load(name).get("mode") == "looks" else V.work(name)
 V.S.looks = lambda *a, n, **k: [dict(row=i, col=0, lat=float(i), lon=1.0, score=1, warmer=1.5) for i in range(n)]
 V.agent.shot = lambda p: b"" if p["lat"] else 1 / 0
-V.agent.gemini = lambda text, schema, pictures: (dict(best=len(pictures), alike="partly", shared="hills"), .01, 1)
+V.agent.gemini = lambda text, schema, pictures: (dict(order=[len(pictures), 1, 9, 1], alike="partly", shared="hills"), .01, 1)
 spots = [dict(name=str(i), lat=i, lon=1) for i in range(3)]
-assert V.agent.typical("Tuscany", spots) == spots[2] and V.agent.typical("Tuscany", spots[:1]) == spots[0], "a spot with no picture is left out"
-assert V.agent.alike(spots[1], spots[2]) == (1, "hills")
-V.agent.alike = lambda e, p: 1 / 0 if p["lat"] == 5 else (2 if p["lat"] == 3 else 0, "small fields")
+assert V.agent.typical("Tuscany", spots) == [spots[2], spots[1]] and V.agent.typical("Tuscany", spots[:2]) == spots[1:2], "a spot with no picture is left out"
+assert V.agent.alike(spots[1], spots[2], "Hills {like} these") == (1, "hills")
+V.agent.alike = lambda e, p, asked: 1 / 0 if p["lat"] == 5 else (2 if p["lat"] == 3 else 0, "small fields")
 d = V.ask(V.Ask(lat=1, lon=2))
 assert (d["mode"], d["status"], d["more"]) == ("looks", "done", True)
 assert [p["place"] for p in d["places"]] == [f"{i}-0" for i in (0, 2, 4, 6, 7, 8, 9, 10, 11, 12)], "not its own region, and not the one that looks different"
@@ -162,9 +184,37 @@ assert (len(V.one(d["id"])["places"]), V.one(d["id"])["more"]) == (20, False)
 warm = dict(spec, mode="looks", place=1, spots=[dict(name="Tuscany", lat=9, lon=9)], without=[], climate="warmer", min_c=None, max_c=None, by_min=None, by_max=None)
 V.agent.understand = lambda q, saved, looks: dict(warm)
 assert (ask()["status"], ask()["message"], len(ask()["options"])) == ("ask", "How much warmer?", 3)
-V.agent.typical = lambda title, spots: spots[0]
+V.agent.typical = lambda title, spots: spots
 warm.update(by_min=3, by_max=6)
-assert ask()["mode"] == "looks", "no question when they gave a number"
+two = dict(name="Umbria", lat=30, lon=9)
+warm["spots"].append(two)
+r = ask()
+assert (r["status"], r["trying"]) == ("choose", ["Tuscany", "Umbria"]) and not V.load(r["go"]), "nothing starts before they choose"
+assert refused(lambda: V.spot_picture(r["go"], 0), 404), "not checked yet"
+assert V.spots(r["go"]) == dict(spots=["Tuscany", "Umbria"]) and refused(lambda: V.spots("like-x"), 404)
+drawn, V.jpeg = V.jpeg, lambda lon, lat, year, box: b"%d %d" % (lat, year)
+assert V.spot_picture(r["go"], 1).body == b"30 2025" and all(refused(lambda: V.spot_picture(*a), 404) for a in ((r["go"], 2), (r["go"], -1), ("like-x", 0), ("../" + r["go"], 0)))
+V.jpeg = drawn
+u = V.ask(V.Ask(go=r["go"], spot=1))
+assert u["mode"] == "looks" and u["examples"][0]["name"] == "Umbria" and V.ask(V.Ask(go=r["go"], spot=3))["id"] == u["id"]
+V.agent.typical = lambda title, spots: []
+warm["title"] = "Other"
+r = ask()
+assert V.spots(r["go"]) == dict(spots=[]) and refused(lambda: V.ask(V.Ask(go=r["go"])), 404), "no picture shows it"
+V.people.google = lambda c: dict(sub="t", email="t@x.y", name="T")
+visit, tina = "a" * 20, dict(id="gtina", email="t@x.y", name="T", searches={}, known=True, address="7")
+V.save("_person-gtina", {k: tina[k] for k in ("id", "email", "name", "searches")})
+V.answer(V.Ask(question="Other hills", session=visit), dict(tina, id="v1", email="", known=False))
+V.answer(V.Ask(question="More hills", session=visit), tina)
+V.answer(V.Ask(question="Not kept", session="../../x"), tina)
+t = V.load("_talk-" + visit)
+assert [(x["asked"], x["said"]["status"]) for x in t["talk"]] == [(dict(question="Other hills"), "choose"), (dict(question="More hills"), "choose")] and t["person"] == "gtina", t
+assert "t@x.y" not in str(t) and not any("Not kept" in open(f"{V.SAVED}/{f}").read() for f in os.listdir(V.SAVED))
+V.apps.forget("gtina")
+assert not V.load("_talk-" + visit), "deleting the account deletes what they asked"
+V.agent.understand = lambda q, saved, looks: dict(spec, countries=["IS"], said_title="Nuevas minas", said_what="una mina")
+r = V.ask(V.Ask(question="minas nuevas"))
+assert r["title"] == "Nuevas minas" and r["message"] == "Una mina" and V.load("_draft-" + r["go"])["title"] == spec["title"], "the answer is in their language, what is saved is not"
 V.agent.understand = lambda q, saved, looks: dict(spec)
 V.S.looks = None
 assert V.ask(V.Ask(lat=1, lon=2))["id"] == d["id"], "the same place again is free"
@@ -199,7 +249,7 @@ assert (d["status"], "try again" in d["note"]) == ("failed", True), "a map serve
 V.agent.examples = examples
 assert V.one(ask()["id"])["status"] == "done", "and it can be tried again"
 V.S.looks_any = lambda points, n: [dict(row=i, col=0, lat=float(i), lon=9.0, warmer=None, like=i % 2) for i in range(6)] if points[0][0] else None
-V.agent.alike = lambda e, p: (0, e["name"])
+V.agent.alike = lambda e, p, asked: (0, e["name"])
 d = V.one(V.looks_any("farms", "My farms", [dict(name="A", lat=5, lon=6), dict(name="Near X", lat=7, lon=8)])["id"])
 assert [p["change"] for p in d["places"][:2]] == ["A", "Near X"], "each place is compared with the pin it is most like"
 assert refused(lambda: V.looks_any("sea", "Sea", [dict(name="", lat=0, lon=0)]), 404)
@@ -218,6 +268,7 @@ V.S.search = lambda *a, **k: 1 / 0
 # money
 V.S.looks = lambda *a, n, **k: [dict(row=i, col=0, lat=float(i) + 20, lon=1.0, score=1, warmer=1.5) for i in range(n)]
 V.start, begun = lambda name: begun.append(name), []
+V.DAY_LIMIT = 3
 V.spend(1.5 - V.spend(0))
 for i in range(9):
     try:

@@ -13,7 +13,7 @@ export default defineConfig({
     port: 3000,
     proxy: {
       // the change search service, for new.html
-      '^/(changes|near|find|old|me|allow)\\b': 'http://localhost:8090',
+      '^/(changes|spots|near|find|old|me|allow)\\b': 'http://localhost:8090',
       '/api': {
         target: apiTarget,
         changeOrigin: true,

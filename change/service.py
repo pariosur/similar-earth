@@ -135,6 +135,11 @@ def name_of(what, countries, region=""):
     return slug(re.sub(r"^(an?|the) ", "", what.lower()))[:60] + "-" + area
 
 
+def used(d):
+    """The examples nobody took out. They keep their numbers, because browsers remember the picture of "e0"."""
+    return [e for e in d["examples"] if not e.get("out")]
+
+
 def fresh(d):
     """The places that are not marked as older than the start year."""
     return [p for p in d["places"] if not p.get("old")]
@@ -150,7 +155,7 @@ def public(d):
     # the search skips the places it learned from, so they are shown apart from the ones it found. "e0" is what picture() calls them
     state = {n for _, n in names.named((d.get("spec") or {}).get("region", ""), d["countries"])}  # searches from before December 30, 2026 can hold places over the border
     out["examples"] = [dict(near := names.near(e["lat"], e["lon"], tuple(d["countries"])), place=f"e{i}", name=e["name"] or near["name"],
-                            lat=e["lat"], lon=e["lon"], source=e["source"]) for i, e in enumerate(d["examples"])]
+                            lat=e["lat"], lon=e["lon"], source=e["source"]) for i, e in enumerate(d["examples"]) if not e.get("out")]
     if out["mode"] == "changed" and state:
         out["examples"] = [e for e in out["examples"] if e["region"] in state]
     places = [dict({k: p.get(k) for k in ("place", "lat", "lon", "change", "warmer", "old", "like")}, **names.near(p["lat"], p["lon"], tuple(d["countries"])))
@@ -165,7 +170,7 @@ def public(d):
 def borrowed(d):
     have = {(e["lat"], e["lon"]) for e in d["examples"]}
     return list({(e["lat"], e["lon"]): e for o in everything() if o["what"] == d["what"] and o["status"] == "done"
-                 for e in o["examples"] if (e["lat"], e["lon"]) not in have}.values())
+                 for e in used(o) if (e["lat"], e["lon"]) not in have}.values())
 
 
 def work(name):
@@ -191,7 +196,9 @@ def work(name):
                 return step("Failed", status="failed", note="The map service we use to find examples is not answering. Please try again in a few minutes.")
             step("Found examples", examples=[dict(name=e["name"], lat=e["lat"], lon=e["lon"], source=e["source"],
                                                   vector=((e["vector"][1] - e["vector"][0]) / S.STEP).round(2).tolist()) for e in r["good"]])
-        use = d["examples"]
+            if d.get("ask") and d["examples"]:  # stop here until they say that these are right, see agreed()
+                return step("Are these right?", status="check")
+        use = used(d)
         if len(use) < ENOUGH:
             use = use + borrowed(d)
             step(d["step"], note="Few examples were found in this area, so these results are less certain.")
@@ -205,7 +212,7 @@ def work(name):
         wide = not d["countries"] or len(d["countries"]) > 60  # reading the whole table would cost 63 cents a round
         box = d["spec"].get("box") or ()
         yes, _ = S.search(d["what"], d["spec"]["lookalikes"], d["countries"], [np.array(e["vector"]) for e in use],
-                          [(e["lon"], e["lat"]) for e in d["examples"]], table=TABLE + "_small" * wide, after=after, want=d["want"],
+                          [(e["lon"], e["lat"]) for e in used(d)], table=TABLE + "_small" * wide, after=after, want=d["want"],
                           each=EACH if not box and (not d["countries"] or len(d["countries"]) >= 8) else None, box=box,
                           since=d["since"] if d["since"] > DATED else 0, keep=lambda p: names.within(p, d["spec"].get("region", ""), d["countries"]))
         step("Done", status="done", **({} if fresh(d) or not d["places"] else dict(note=f"Everything we found looks older than {d['since']}.")))
@@ -225,12 +232,13 @@ def work(name):
 def compare(name):
     """For "looks like": Gemini compares each place with the example. It says what they share, or leaves the place out if it is different."""
     d = load(name)
+    looked = len(d["pool"])
     try:
         while len(d["places"]) < d["want"] and d["pool"] and spend(0) < DAY_LIMIT:
             batch, d["pool"] = d["pool"][:BATCH], d["pool"][BATCH:]  # may find a few too many, which "Show more" uses
             before, fit = d["places"], {}
             ex = ThreadPoolExecutor(len(batch))
-            says = {ex.submit(agent.alike, d["examples"][p.get("like", 0)], p): i for i, p in enumerate(batch)}
+            says = {ex.submit(agent.alike, d["examples"][p.get("like", 0)], p, d["title"]): i for i, p in enumerate(batch)}
 
             def show():
                 settle()
@@ -251,7 +259,8 @@ def compare(name):
     finally:
         with lock:
             d.update(status="done" if d["places"] else "failed" if d["pool"] else "none", step="Done", flags=load(name)["flags"], updated=time.time(),
-                     note="" if d["places"] else "We could not finish this one. Please try again later." if d["pool"] else "Nowhere fits all of that. Try fewer limits.")
+                     note="" if d["places"] else "We could not finish this one. Please try again later." if d["pool"] else "Nowhere fits all of that. Try fewer limits." if not looked else
+                     f"We compared the {looked} closest places in pictures, and none of them shows it. Narrow things, such as most waterfalls, are hard to find this way. Try the landscape around it.")
             save(name, d)
 
 
@@ -345,6 +354,10 @@ class Ask(BaseModel):
     of: str = Field("", max_length=130)  # a saved change search, to see it from a later year
     sure: bool = False  # start at once, without showing first what we understood
     go: str = Field("", max_length=130)  # yes to what we understood
+    spot: int = Field(0, ge=0, le=3)  # and which of the places we showed
+    agree: bool = False  # yes to the examples of a change search
+    leave_out: list[str] = Field([], max_length=5)  # except these, such as "e0"
+    session: str = Field("", max_length=32)  # made by the page for each visit, so what somebody asks one after the other stays together
     since: int = Field(agent.BEFORE, ge=agent.BEFORE, le=agent.AFTER)
 
 
@@ -434,24 +447,47 @@ def begin_search(spec, sure=True, who=None):
     name = base + f"-since-{spec['since']}" * late
     with lock:
         d = load(name)
-        if d and (d["status"] == "done" or running(d)):
+        if d and (d["status"] in ("done", "check") or running(d)):
             return public(d)
         if not room():
             raise HTTPException(429, "Today's limit for new searches is reached. Saved searches still work.")
         if not sure:
             save(f"_draft-{name}", spec)
-            return dict(status="confirm", go=name, title=spec["title"] + f" since {spec['since']}" * late, message=spec["what"][:1].upper() + spec["what"][1:], options=spec["narrower"][:3])
+            title, what = spec.get("said_title") or spec["title"], spec.get("said_what") or spec["what"]
+            return dict(status="confirm", go=name, title=title + (f" ({spec['since']}+)" if spec.get("said_title") else f" since {spec['since']}") * late, message=what[:1].upper() + what[1:], options=spec["narrower"][:3])
         if who and (no := people.stop(who) or not room(who=who) and dict(status="signin", message="Sign in to run this one. The free searches of today are used up.", options=[])):
             save(f"_draft-{name}", spec)  # so it can start as soon as they are signed in
             return dict(no, go=name)
         # the same search from another year has the same examples, and its picture checks are already paid for
         twin = next((o["examples"] for o in everything() if o["id"].split("-since-")[0] == base and o["examples"]), [])
         d = dict(id=name, status="running", step="Starting", title=spec["title"] + f" since {spec['since']}" * late, what=spec["what"],
-                 countries=spec["countries"], since=spec["since"], note="", spec=spec, examples=twin, places=[], want=FIRST, flags={}, started=time.time(), updated=time.time())
+                 countries=spec["countries"], since=spec["since"], note="", spec=spec, ask=True, examples=twin, places=[], want=FIRST, flags={}, started=time.time(), updated=time.time())
         save(name, d)
         if who:
             people.remember(who, name, new=True)
     start(name)
+    return public(d)
+
+
+def agreed(d, out, who):
+    """They saw the examples of a change search and said yes. out: the ones that are not what they meant."""
+    with lock:
+        d = load(d["id"])
+        if d["status"] != "check":  # somebody was faster
+            return public(d)
+        if len({e for e in out if re.fullmatch(r"e\d", e) and int(e[1:]) < len(d["examples"])}) == len(d["examples"]):
+            return dict(status="ask", message="Then we have nothing to compare with. Can you describe it in other words?", options=[])
+        if who and (no := people.stop(who, agreed=True) or not room(who=who) and dict(status="signin", message="Sign in to run this one. The free searches of today are used up.", options=[])):
+            return dict(no, go=d["id"])
+        if not room():
+            raise HTTPException(429, "Today's limit for new searches is reached. Saved searches still work.")
+        for i, e in enumerate(d["examples"]):
+            e["out"] = f"e{i}" in out
+        d.update(status="running", step="Searching for similar changes", started=time.time() - (LEFT[0] - LEFT[1]), updated=time.time(), tries=0)
+        save(d["id"], d)
+        if who:
+            people.remember(who, d["id"], new=not any(day and x["id"] == d["id"] for x, day in people.mine(who)))
+    start(d["id"])
     return public(d)
 
 
@@ -468,7 +504,12 @@ def answer(q, who):
     """Every question goes through here, from the page and from connected apps, so the limits are the same."""
     if people.too_many(who):
         raise HTTPException(429, "That is a lot of questions for one day. Please come back tomorrow. Saved searches still work.")
-    out = ask(q, who)
+    try:
+        out = ask(q, who)
+    except HTTPException as e:
+        apps.talked(q, who, dict(status="error", message=e.detail))
+        raise
+    apps.talked(q, who, out)
     if "id" in out and who["known"]:
         people.remember(who, out["id"])
     return out
@@ -477,10 +518,16 @@ def answer(q, who):
 def ask(q, who=None):
     if spend(0) >= DAY_LIMIT * .5:
         need_room(.01, who)  # reading a question costs about a cent
+    if q.agree and re.fullmatch(r"[a-z0-9-]+", q.go) and (d := load(q.go)) and (d["status"] in ("check", "done") or running(d)):
+        return agreed(d, q.leave_out, who)
     if q.go:
         spec = load(f"_draft-{q.go}") if re.fullmatch(r"[a-z0-9-]+", q.go) else None
         if not spec:
             raise HTTPException(404, "Please type your search again.")
+        if spec.get("mode") == "looks":
+            if not spec["spots"]:
+                raise HTTPException(404, "Please type your search again.")
+            return looks(spec["spots"][min(q.spot, len(spec["spots"]) - 1)], *(spec[k] for k in ("title", "countries", "without", "climate", "min_c", "max_c", "by_min", "by_max")), who)
         return begin_search(spec, who=who)
     if q.of:
         d = find(q.of)
@@ -509,6 +556,8 @@ def ask(q, who=None):
     spend(spec["cost"])
     if spec["decision"] != "search":
         return dict(status=spec["decision"], message=spec["message"], options=spec["options"])
+    if spec["mode"] == "changed" and not (spec["countries"] or spec.get("region") or spec.get("worldwide") or point):  # the agent should have asked
+        return dict(status="ask", message="Where should we look?", options=[*spec["narrower"][:3], "Anywhere in the world"])
     if spec["mode"] == "looks":
         if not spec["place"]:
             return dict(status="ask", message="Which place should the results look like?", options=[])
@@ -516,9 +565,9 @@ def ask(q, who=None):
         if how != "any" and all(spec[k] is None for k in ("by_min", "by_max", "min_c", "max_c")):
             return dict(status="ask", message=f"How much {how}?",
                         options=[f"1 to 3 °C {how}", f"3 to 6 °C {how}", f"More than 6 °C {how}"])
-        best = agent.typical(spec["title"], spec["spots"])
-        settle()
-        return looks(best, spec["title"], spec["countries"], spec["without"], how, spec["min_c"], spec["max_c"], spec["by_min"], spec["by_max"], who)
+        go = "like-" + hashlib.md5(json.dumps([spec[k] for k in ("title", "spots", "countries", "without", "climate", "min_c", "max_c", "by_min", "by_max")]).encode()).hexdigest()[:16]
+        save(f"_draft-{go}", spec)
+        return dict(status="choose", go=go, title=spec.get("said_title") or spec["title"], message="", options=[], trying=[p["name"] for p in spec["spots"]])
     if point:  # the place they picked is one of the examples, and it is checked like the others
         spec["known"].insert(0, dict(name=names.near(q.lat, q.lon)["name"], lat=q.lat, lon=q.lon, half=(160, 160)))
     return begin_search(spec, q.sure, who)
@@ -533,7 +582,7 @@ def find(name):
 
 def tile(d):
     return dict(id=d["id"], mode=d.get("mode", "changed"), status=d["status"], title=d["title"], since=d["since"], places=len(fresh(d)),
-                cover=COVERS.get(d["id"], d["places"][0]["place"]) if d["places"] else "e0" if d["examples"] and d["status"] == "done" else "", home=HOME.index(d["id"]) if d["id"] in HOME else None, updated=d["updated"])
+                cover=COVERS.get(d["id"], d["places"][0]["place"]) if d["places"] else f"e{d['examples'].index(used(d)[0])}" if used(d) and d["status"] == "done" else "", home=HOME.index(d["id"]) if d["id"] in HOME else None, updated=d["updated"])
 
 
 class SignIn(BaseModel):
@@ -670,6 +719,38 @@ def picture(name: str, place: str, year: int):
     return Response(im, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
 
 
+def draft(go):
+    spec = load(f"_draft-{go}") if re.fullmatch(r"like-[0-9a-f]{16}", go) else None
+    if not spec:
+        raise HTTPException(404, "Please type your search again.")
+    return spec
+
+
+@app.get("/spots/{go}")
+def spots(go: str):
+    """The places to choose from. Apart from the answer to the question, because fetching and checking their pictures takes another 10 seconds."""
+    spec = draft(go)
+    if not spec.get("seen"):
+        spec.update(spots=agent.typical(spec["title"], spec["spots"]), seen=True)
+        settle()
+        save(f"_draft-{go}", spec)
+    return dict(spots=[p["name"] for p in spec["spots"]])
+
+
+@app.get("/spots/{go}/{n}.jpg")
+def spot_picture(go: str, n: int):
+    """The places to choose from before a "looks like" search. Only ones the agent picked, so nobody can use this to fetch the whole planet."""
+    spec = draft(go)
+    if not spec.get("seen") or not 0 <= n < len(spec["spots"]):
+        raise HTTPException(404, "No such picture.")
+    try:
+        im = jpeg(spec["spots"][n]["lon"], spec["spots"][n]["lat"], agent.AFTER, False)
+    except Exception as e:
+        print("spot picture", go, n, "failed:", repr(e)[:200], flush=True)
+        raise HTTPException(503, "No clear picture right now.")
+    return Response(im, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
+
+
 @app.post("/changes/{name}/more")
 def more(name: str, request: Request):
     """Shows the ones already found at once. If that is not 20 yet, the search runs on. Its pictures are not paid for twice."""
@@ -707,7 +788,7 @@ def flag(name: str, f: Flag, request: Request):
     return dict(ok=True)
 
 
-mcp, routes = connector.connect(saved, one, picture, lambda who, **q: answer(Ask(**q), who))
+mcp, routes = connector.connect(saved, one, picture, spots, lambda who, **q: answer(Ask(**q), who))
 app.router.routes.extend(routes)
 
 
