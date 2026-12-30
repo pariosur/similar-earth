@@ -8,7 +8,7 @@ A person types a change, such as "new gold mines in Peru". The app shows 10 plac
 Question
   → Agent works out what and where. It asks one question only if it must.
   → Saved before? Show the saved results.
-  → Agent finds 5 to 8 real examples on OpenStreetMap, and each one is checked in pictures
+  → Agent finds up to 5 real examples on OpenStreetMap, and each one is checked in pictures
   → BigQuery finds places whose AlphaEarth numbers changed the same way
   → Gemini checks 20 places. Yes and no answers improve the search. Up to 4 rounds.
   → 20 checked places, saved for the next person
@@ -160,7 +160,7 @@ How it finds places, as built:
 2. OpenStreetMap returns every matching place added since mid-2018. Older entries cannot be new.
 3. AlphaEarth picks the 320 m square that changed most in each place, and puts the places that changed most first.
 4. `judge.py` checks up to 40 of them in the 2018 and 2025 pictures, with a stricter question: an old one that only grew or filled up is a "no".
-5. Stop at 8 checked examples.
+5. Stop at 5 checked examples. It was 8 until December 30, 2026.
 
 There is no web search. Google's terms do not allow saving results from Grounding with Google Search, showing them to other people, or building a database from them, and saved searches do all three. Brave needs a custom contract to store results. Tavily's terms do not mention storage. Exa's terms could not be read. OpenStreetMap must be credited on the page, and its share-alike rule for databases needs a check before launch.
 
