@@ -121,7 +121,7 @@ cd frontend && npm ci && npm run dev        # in a second terminal
 
 | | About |
 |---|---|
-| One new search | 25 to 60 cents at the Gemini prices of January 2027, which are twice those of December 2026 |
+| One new search | About 30 to 55 cents at the prices of January 2027. Big countries cost the most, because BigQuery reads more |
 | Opening a saved search | Almost nothing |
 | Storing the whole world in BigQuery | $3 a month for 134 GB |
 | Loading the whole world | $15 of BigQuery, once |
