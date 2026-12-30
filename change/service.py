@@ -16,6 +16,7 @@ POST /changes/ID/flag {"place": "..."} "this is not one"
 POST /guard                            for Cloud Scheduler: goes offline when it sends out too much data. See guard.py
 POST /mcp                              the same saved searches, for AI assistants. See connector.py. Signing in for them is in apps.py
 GET, POST /allow/ID                    what an app that wants to connect is called, and yes or no
+GET  /changes/ID/PLACE/preview.jpg     what apps show for a link to it. See preview.py
 GET  /changes/ID/PLACE/2018.jpg        a picture of one of its places, any year from 2018 to 2025. e0 is its first example, e1 the next
 
 ponytail: one process, searches saved as files in SAVED, work done in threads. On Cloud Run, load(), save() and the pictures
@@ -39,7 +40,7 @@ from contextlib import asynccontextmanager
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -52,6 +53,7 @@ import guard
 import judge
 import names
 import people
+import preview
 import store
 from store import SAVED, everything, load, lock, running, save  # noqa: F401
 
@@ -282,7 +284,8 @@ async def begin(_):
 app = FastAPI(title="Similar Earth change search", lifespan=begin, docs_url=None, redoc_url=None, openapi_url=None)
 PAGE = os.environ.get("CHANGE_PAGE", "")
 # the page may only run its own code and Google's sign in, and nobody may put it inside another site
-INLINE = [base64.b64encode(hashlib.sha256(x.encode()).digest()).decode() for x in re.findall(r"<script>(.*?)</script>", open(PAGE + "/index.html").read(), re.S)] if PAGE else []
+INDEX = open(PAGE + "/index.html").read() if PAGE else ""
+INLINE = [base64.b64encode(hashlib.sha256(x.encode()).digest()).decode() for x in re.findall(r"<script>(.*?)</script>", INDEX, re.S)]
 HEADERS = {
     "Content-Security-Policy": "; ".join((
         "default-src 'self'", "script-src 'self' https://accounts.google.com/gsi/client https://static.cloudflareinsights.com/beacon.min.js" + "".join(f" 'sha256-{h}'" for h in INLINE),
@@ -620,6 +623,36 @@ def jpeg(lon, lat, year, box):
     return out.getvalue()
 
 
+def shared(d, place=""):
+    """The place that stands for a search when its link is shared: the one in the link, or else the cover. None if it has none to show."""
+    found = [p["place"] for p in d["places"]]
+    known = [e["place"] for e in d["examples"]] if d["mode"] == "changed" else []
+    return next((p for p in (place, COVERS.get(d["id"]), *found[:1], *known[:1]) if p in found + known), None) if d["status"] == "done" else None
+
+
+@app.get("/changes/{name}/{place}/preview.jpg")  # before the next one, which would take "preview" for a year
+def preview_picture(name: str, place: str):
+    d = public(find(name))
+    if place != shared(d, place):
+        raise HTTPException(404, "No such picture.")
+    n, looks = sum(not p["old"] for p in d["places"]), d["mode"] == "looks"
+    if looks and not d["examples"]:
+        return RedirectResponse("/preview.jpg")
+    if looks:
+        right = next(p for p in d["places"] if p["place"] == place)
+        two, labels = [("e0", agent.AFTER), (place, agent.AFTER)], (d["examples"][0]["name"].split(",")[0], right["region"] or right["country"] or right["name"])
+    else:
+        two = [(place, max(d["since"] - 1, agent.BEFORE)), (place, agent.AFTER)]
+        labels = tuple(str(y) for _, y in two)
+    try:
+        with ThreadPoolExecutor(2) as ex:  # the apps that ask for it do not wait long
+            left, right = ex.map(lambda x: picture(name, *x).body, two)
+    except HTTPException:
+        return RedirectResponse("/preview.jpg", headers={"Cache-Control": "no-store"})
+    im = preview.draw((PAGE or "frontend/public") + "/preview.jpg", d["title"], f"{n} place{'s' * (n != 1)} found" if n else "", left, right, labels)
+    return Response(im, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
 @app.get("/changes/{name}/{place}/{year}.jpg")
 def picture(name: str, place: str, year: int):
     """Only places in a saved search, so nobody can use this to fetch the whole planet. The first look at a year takes a few seconds."""
@@ -685,5 +718,20 @@ def opened_in_a_browser(request: Request):
     return Response("Nothing to listen to here. Send a POST.", 405, {"Allow": "POST"}, "text/plain")
 
 
+def home(s: str = "", p: str = ""):
+    """The page. For a link to a search, with its own title and picture for the apps where it is shared."""
+    try:
+        d = public(find(s))
+        place = shared(d, p)
+    except HTTPException:
+        place = None
+    if not place:
+        return HTMLResponse(INDEX)
+    about = "Places that look alike, found with satellite data." if d["mode"] == "looks" else f"Real places before and after, from space. Found with satellite data and checked in pictures from {max(d['since'] - 1, agent.BEFORE)} and {agent.AFTER}."
+    link = f"{connector.SITE}/?s={d['id']}" + f"&p={p}" * (p == place)
+    return HTMLResponse(preview.tags(INDEX, d["title"], about, link, f"{connector.SITE}/changes/{d['id']}/{place}/preview.jpg", f"{d['title']}: two satellite pictures side by side."))
+
+
 if PAGE:  # the built page, when the service also serves it. Last, so it hides nothing above
+    app.add_api_route("/", home, methods=["GET", "HEAD"])
     app.mount("/", StaticFiles(directory=PAGE, html=True))
