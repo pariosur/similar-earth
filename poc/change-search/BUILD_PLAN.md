@@ -552,9 +552,9 @@ Most countries cost a few cents or less for the BigQuery part. Stopping early cu
 
 ### Accounts
 
-**Built on December 29, 2026, in `change/people.py`, except for the client ID.** It uses Google's own sign-in button and Google's library to check the answer, not Firebase as first planned. That needs one public client ID and no extra product, and visitor accounts are ours. Free checks: `change/test_people.py`. The page was tested in Chrome with a stand-in for Google.
+**Built on December 29, 2026, in `change/people.py`.** It uses Google's own sign-in button and Google's library to check the answer, not Firebase as first planned. That needs one public client ID and no extra product, and visitor accounts are ours. Free checks: `change/test_people.py`. The page was tested in Chrome with a stand-in for Google.
 
-- To turn it on, set `CHANGE_GOOGLE_CLIENT`. `CHANGE_FREE` (1) and `CHANGE_DAILY` (3) are the limits. They are raised on Pablo's laptop while building.
+- The client ID is in the code, because it is public. The client secret is not used anywhere. The Google app is in "Testing", so only listed test users can sign in. Publish it at launch. `CHANGE_FREE` (1) and `CHANGE_DAILY` (3) are the limits. They are raised on Pablo's laptop while building.
 - A search that finds nothing is not counted, like one that fails. "Show more" is not counted either.
 - Before launch: try the real Google button. Read the privacy page against the real hosting, above all how long access logs keep addresses, and that a reload puts the typed words in the address. Tell uvicorn to trust the proxy's address header, or all visitors count as one.
 

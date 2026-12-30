@@ -23,7 +23,7 @@ export function GoogleButton({ client, done }: { client: string; done: () => voi
         client_id: client,
         callback: (r) => signIn(r.credential).then(() => after.current(), (e: Error) => setError(e.message)),
       })
-      google()!.accounts.id.renderButton(box.current, { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with' })
+      google()!.accounts.id.renderButton(box.current, { theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with', locale: 'en' })
     }
     if (google()) show()
     else {

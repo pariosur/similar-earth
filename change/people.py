@@ -9,7 +9,7 @@ import time
 
 from store import drop, load, lock, save
 
-CLIENT = os.environ.get("CHANGE_GOOGLE_CLIENT", "")  # the client id from the Google console. It is public
+CLIENT = os.environ.get("CHANGE_GOOGLE_CLIENT", "850854650458-sbmhfs6o3r8c0tn9n1hmkaq6eh4qfacl.apps.googleusercontent.com")  # public. It only works on the addresses listed in the Google console
 FREE = int(os.environ.get("CHANGE_FREE", 1))  # new searches without an account, ever
 DAILY = int(os.environ.get("CHANGE_DAILY", 3))  # new searches a day with one
 COOKIE, KEEP = "similar", 90 * 86400  # seconds until they have to sign in again
