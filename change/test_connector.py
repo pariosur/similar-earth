@@ -33,5 +33,6 @@ async def main():
             assert r.is_error and why in str(r.content), (name, a, r)
 
 asyncio.run(main())
-assert V.opened_in_a_browser().status_code == 405, "assistants try a GET too, and must hear that there is nothing to listen to"
+codes = [V.opened_in_a_browser(V.Request(dict(type="http", headers=[(b"accept", a)]))).status_code for a in (b"text/event-stream", b"text/html,*/*")]
+assert codes == [405, 307], "an assistant hears that there is nothing to listen to, and a person sees how to use it"
 print("all good")

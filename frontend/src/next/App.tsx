@@ -87,6 +87,9 @@ const Mine = () => {
   const me = useMe()
   return (
     <span className="flex items-center">
+    <Link to="?connect=1" className="hidden h-11 flex-none items-center rounded-full px-3 text-[15px] font-semibold hover:bg-fg/10 md:flex">
+      Use in your chatbot
+    </Link>
     <Theme />
     <Link to="?mine=1" className="flex h-11 flex-none items-center rounded-full px-3 text-[15px] font-semibold hover:bg-fg/10">
       {me?.email ? 'My searches' : 'Sign in'}
@@ -100,7 +103,7 @@ const Credits = () => (
     Built on AlphaEarth satellite embeddings by Google and Google DeepMind. Pictures: Copernicus Sentinel-2. Example places: ©{' '}
     <a className="underline" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Place names: GeoNames. Temperatures:
     Copernicus Climate Change Service, averages for 1991 to 2020.{' '}
-    <Link to="?privacy=1" className="underline">Privacy</Link>
+    <Link to="?connect=1" className="underline">Use in your chatbot</Link> · <Link to="?privacy=1" className="underline">Privacy</Link>
   </footer>
 )
 
@@ -806,7 +809,11 @@ function OldMap({ id }: { id: string }) {
   )
 }
 
-const Simple = ({ title, children }: { title: string; children: ReactNode }) => (
+function Simple({ title, children }: { title: string; children: ReactNode }) {
+  useEffect(() => {
+    document.title = `${title} | Similar Earth`
+  }, [title])
+  return (
   <div className="flex min-h-dvh flex-col">
     <header className="flex items-center justify-between px-5 pt-4 md:px-8">
       <Logo />
@@ -818,16 +825,14 @@ const Simple = ({ title, children }: { title: string; children: ReactNode }) => 
     </main>
     <Credits />
   </div>
-)
+  )
+}
 
 function MySearches() {
   const me = useMe()
   const [sure, setSure] = useState(false)
   const [error, setError] = useState('')
   const leave = (forget: boolean) => signOut(forget).then(() => go(''), (e: Error) => setError(e.message))
-  useEffect(() => {
-    document.title = 'My searches | Similar Earth'
-  }, [])
   if (!me) return <Simple title="My searches"><p className="mt-4 text-soft">Loading...</p></Simple>
   return (
     <Simple title={me.email ? 'My searches' : 'Sign in'}>
@@ -891,6 +896,69 @@ const Privacy = () => (
   </Simple>
 )
 
+/** Something to paste elsewhere, with a button that copies it. */
+function Copy({ text }: { text: string }) {
+  const [done, setDone] = useState(false)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setDone(true)
+      setTimeout(() => setDone(false), 2000)
+    } catch {
+      // not allowed here. The text can still be selected
+    }
+  }
+  return (
+    <div className="mt-3 flex items-center gap-2 rounded-[14px] border border-line bg-card py-1.5 pr-1.5 pl-4">
+      <code className="min-w-0 flex-1 text-[14px] break-words select-all">{text}</code>
+      <button onClick={copy} className="btn h-11 flex-none" aria-live="polite">{done ? 'Copied' : 'Copy'}</button>
+    </div>
+  )
+}
+
+const ASKS = ['Show me new gold mines in Peru', 'Which saved searches do you have about forests?', 'Find new solar farms in Chile and show me the clearest one, before and after']
+
+/** How to use the searches from Claude and other assistants. The other side is change/connector.py. */
+const Connect = () => (
+  <Simple title="Use Similar Earth in your chatbot">
+    <div className="mt-3 flex max-w-[680px] flex-col gap-9 text-[15px] leading-relaxed">
+      <p className="text-soft">
+        Ask Claude, or another assistant that supports MCP connectors, about places that changed. It answers with places from our saved searches, their pictures before and after, and links. Free, and no account needed here.
+      </p>
+      <section>
+        <h2 className="text-lg font-bold">In Claude</h2>
+        <ol className="mt-2 flex list-decimal flex-col gap-1.5 pl-5">
+          <li>Open <a className="underline" href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">Claude&apos;s connectors page</a>.</li>
+          <li>Click <b>Add</b>, then <b>Add custom connector</b>.</li>
+          <li>Paste this address and choose <b>No sign-in</b>.</li>
+        </ol>
+        <Copy text={location.origin + '/mcp'} />
+        <p className="mt-3 text-[13px] text-soft">On a Team or Enterprise plan, an owner of the organization adds it first.</p>
+      </section>
+      <section>
+        <h2 className="text-lg font-bold">Then ask</h2>
+        <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5">
+          {ASKS.map((x) => <li key={x}>{x}</li>)}
+        </ul>
+      </section>
+      <section>
+        <h2 className="text-lg font-bold">For developers</h2>
+        <p className="mt-2">In Claude Code, run this:</p>
+        <Copy text={`claude mcp add --transport http similar-earth ${location.origin}/mcp`} />
+        <p className="mt-4">In any other MCP client, use the address above with the Streamable HTTP transport and no authentication. It has three tools:</p>
+        <dl className="mt-3 flex flex-col gap-2">
+          {[['list_searches', 'every saved search'], ['get_search', 'the places in one search, with coordinates and links'], ['see_place', 'the pictures of one place']].map(([name, what]) => (
+            <div key={name}><dt className="inline"><code className="font-semibold">{name}</code></dt> <dd className="inline text-soft">{what}</dd></div>
+          ))}
+        </dl>
+      </section>
+      <p className="text-soft">
+        The connector reads saved searches. To look for something new, <Link to="?" className="underline">search here</Link>, and your assistant can read the result once it is finished.
+      </p>
+    </div>
+  </Simple>
+)
+
 export function App() {
   const a = useAddress()
   const s = a.get('s')
@@ -898,6 +966,7 @@ export function App() {
   const old = a.get('map')
   if (old && old.length > 8) return <OldMap id={old} />
   if (a.has('mine')) return <MySearches />
+  if (a.has('connect')) return <Connect />
   if (a.has('privacy')) return <Privacy />
   if (a.has('pick')) return <PickPlace looks={a.has('looks')} />
   return <Ask key={a.get('q')} start={a.get('q') ?? ''} looks={a.has('looks')} />

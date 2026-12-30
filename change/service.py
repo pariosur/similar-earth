@@ -37,6 +37,7 @@ from contextlib import asynccontextmanager
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -606,9 +607,10 @@ app.router.routes.extend(routes)
 
 
 @app.get("/mcp")
-def opened_in_a_browser():
-    return Response(f"This address is for Claude and other AI assistants, not for a browser.\n\nIn Claude, add a custom connector and paste {connector.SITE}/mcp\n",
-                    405, {"Allow": "POST"}, "text/plain")
+def opened_in_a_browser(request: Request):
+    if "text/html" in request.headers.get("accept", ""):  # a person, so show how to use it
+        return RedirectResponse(connector.SITE + "/?connect=1")
+    return Response("Nothing to listen to here. Send a POST.", 405, {"Allow": "POST"}, "text/plain")
 
 
 if PAGE:  # the built page, when the service also serves it. Last, so it hides nothing above
