@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type Point
 import { useIsMobile } from '../hooks/useIsMobile'
 import { allow, ask, disconnect, find, flag, go, more, oldMap, near, picture, saved, signOut, useAddress, useMe, useSearch, wants, type Place, type Reply, type Saved, type Search } from './api'
 import { GoogleButton } from './GoogleButton'
+import { Swirl } from './Swirl'
 import type { Dot } from './MapView'
 
 const MapView = lazy(() => import('./MapView'))
@@ -54,10 +55,7 @@ const Icon = ({ name }: { name: keyof typeof PATHS }) => (
 
 const Logo = () => (
   <Link to="" className="flex h-11 items-center gap-2 font-bold">
-    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18">
-      <circle cx="9" cy="9" r="7" fill="none" stroke="#E3B448" strokeWidth="2" />
-      <circle cx="9" cy="9" r="2.500" fill="#E3B448" />
-    </svg>
+    <Swirl size={32} />
     Similar Earth
   </Link>
 )
