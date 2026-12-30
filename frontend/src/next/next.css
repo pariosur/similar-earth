@@ -2,6 +2,7 @@
 
 @theme {
   --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-logo: 'Newsreader', Georgia, serif;
   --color-night: #12121a; /* always dark: text on gold, labels on pictures */
   --color-gold: #e3b448;
   --color-ink: var(--ink); /* the page */
