@@ -27,7 +27,7 @@ Your first new search is free. After that you sign in with Google and get 3 a da
 ```mermaid
 flowchart TD
     Q["You ask: new gold mines in Peru"] --> G["Gemini works out what changed and where to look"]
-    G --> E["Find about 8 real examples on OpenStreetMap<br/>and check each one in pictures"]
+    G --> E["Find up to 5 real examples on OpenStreetMap<br/>and check each one in pictures"]
     E --> B["BigQuery ranks every square in the area<br/>by how much its change looks like the examples"]
     B --> C["Gemini compares the 2018 and 2025 pictures<br/>of the best 20 places"]
     C -- "learn from the right and wrong ones, up to 4 rounds" --> B

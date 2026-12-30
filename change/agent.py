@@ -29,7 +29,7 @@ from judge import MODEL, PRICE, PROJECT, fetch, judge, token  # noqa: E402
 
 BEFORE, AFTER = 2018, 2025
 reading = threading.Semaphore(8)  # satellite files open at once, over all searches. Each takes about 40 MB
-WANT, TRY, NEAR_KM = 8, 40, 5  # examples to collect, places to check at most, least distance between two examples
+WANT, TRY, NEAR_KM = 5, 40, 5  # examples to collect, places to check at most, least distance between two examples
 TILES, PER_TILE = 100, 4  # embedding tiles (82 km) to read at most, places to check from each
 # OpenStreetMap numbers things in the order they are added. These were reached in mid-2018, so anything lower is too old to be new.
 FIRST_WAY, FIRST_REL = 600_000_000, 8_300_000
