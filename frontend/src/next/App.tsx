@@ -154,7 +154,7 @@ function Answer({ error, reply, pick, start }: { error: string; reply: Reply | n
             </div>
           </>
         )}
-        <p className="mt-4 text-[13px] text-soft">Not what you meant? Change the words above and search again. The title and the results will be public. Your exact words are not saved.</p>
+        <p className="mt-4 text-[13px] text-soft">Not what you meant? Change the words above and search again. Results are public.</p>
       </div>
     )
   if (reply.status === 'signin') return <SignInFirst message={reply.message} done={() => start(reply.go!)} />
@@ -824,9 +824,6 @@ function MySearches() {
         <section className="mt-4 max-w-[560px] rounded-[14px] bg-card p-4 md:p-5">
           <p className="mb-4 text-[15px]">Get {me.daily} new searches a day, and find your searches again on any device.</p>
           <GoogleButton client={me.client} done={() => {}} />
-          <p className="mt-4 text-[13px] text-soft">
-            We keep your name, email and list of searches, nothing else. <Link to="?privacy=1" className="underline">Privacy</Link>
-          </p>
         </section>
       )}
       {me.searches.length > 0 ? (
