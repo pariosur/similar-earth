@@ -23,7 +23,8 @@ export interface Search {
   title: string
   since: number
   note: string
-  examples: { name: string; lat: number; lon: number; source: string }[]
+  /** The known places it learned from. A change search leaves them out of places. */
+  examples: (Pick<Place, 'place' | 'lat' | 'lon' | 'name' | 'region' | 'country'> & { source: string })[]
   places: Place[]
   more: boolean
   /** While it runs: how long it has been going, and about how long is left. */
