@@ -1,5 +1,7 @@
 # Contributing to Similar Earth
 
+> This guide is about the [first version](docs/first-version.md) of the app. For the one that runs on [similar.earth](https://similar.earth), see [Run your own copy](README.md#run-your-own-copy) and [Contributing](README.md#contributing) in the README.
+
 Thanks for your interest in contributing! Here's how to get started.
 
 ## Ways to contribute

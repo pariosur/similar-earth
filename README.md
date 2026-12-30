@@ -2,197 +2,153 @@
 
 [![CI](https://github.com/pariosur/similar-earth/actions/workflows/ci.yml/badge.svg)](https://github.com/pariosur/similar-earth/actions/workflows/ci.yml)
 
-**Discover similar places anywhere on Earth using satellite data.**
+**Describe a change, and see where on Earth it happened.** Ask for "new gold mines in Peru" and get 10 places, each with satellite pictures from 2018 and 2025. It searches 1.4 billion squares of land with [AlphaEarth](https://developers.google.com/earth-engine/datasets/catalog/GOOGLE_SATELLITE_EMBEDDING_V1_ANNUAL), Google's satellite model.
 
-**[Live Demo: similar.earth](https://similar.earth)**
+**[Try it at similar.earth](https://similar.earth)**
 
-![Similar Earth](frontend/public/og-image.png)
+![Three places in 2018 and in 2025: a gold mine in the Peruvian Amazon, a reservoir in Turkey and a solar farm in Spain](docs/before-after.jpg)
 
-Similar Earth finds everywhere on Earth that looks like a place you know. Describe it ("places like Tuscany, but warmer, outside Europe", "mangrove coasts in Africa"), browse curated maps, or drop your own pins. The system compares satellite fingerprints against every land pixel on the planet and shows you what matches.
+The yellow box is the square of land the search found, 320 meters wide.
 
-Built on [Google AlphaEarth](https://developers.google.com/earth-engine/datasets/catalog/GOOGLE_SATELLITE_EMBEDDING_V1_ANNUAL) satellite embeddings (2025) at 10m resolution. Open source.
+## Try a saved search
 
-## How it works
+These open at once and need no account:
 
-1. **Describe or pin a place.** A named place, a kind of place (any featured map's theme, such as mangroves, glaciers or coffee), or pins on the map.
-2. **We scan the planet.** Your reference gets compared against every land pixel on Earth using 64-dimensional satellite embeddings.
-3. **See what matches.** Searches return up to 20 matches spread across regions, filterable by country, continent and annual temperature. Maps show a global heatmap from yellow (moderate) to red (strong). Zoom in for 10m field-level detail.
+- [New gold mines in Peru](https://similar.earth/?s=gold-mine-pe)
+- [New reservoirs in Turkey](https://similar.earth/?s=newly-flooded-reservoir-behind-a-dam-tr)
+- [New solar farms in Andalusia since 2023](https://similar.earth/?s=solar-farm-andalusia-es-since-2023)
+- [Places like the rice terraces of Bali](https://similar.earth/?s=like-sidemen-valley-terraces-bali-35f98e99), the second kind of search: it finds places that look alike today
 
-A place lights up if it looks like any of your pins. The engine uses MAX similarity, so diverse reference points (highland + coastal farms, for example) both contribute.
+Your first new search is free. After that you sign in with Google and get 3 a day. Every finished search is saved with its own address, and anyone can open it.
 
-## Featured maps
+## How a search works
 
-Ships with 14 featured maps across 4 categories (48 maps in total):
+```mermaid
+flowchart TD
+    Q["You ask: new gold mines in Peru"] --> G["Gemini works out what changed and where to look"]
+    G --> E["Find about 8 real examples on OpenStreetMap<br/>and check each one in pictures"]
+    E --> B["BigQuery ranks every square in the area<br/>by how much its change looks like the examples"]
+    B --> C["Gemini compares the 2018 and 2025 pictures<br/>of the best 20 places"]
+    C -- "learn from the right and wrong ones, up to 4 rounds" --> B
+    C --> R["10 places, saved with their own address"]
+```
 
-| Category | Maps |
-|----------|------|
-| Agriculture | Hass Avocado, Specialty Coffee, Wine Grapes, Cacao, Macadamia, Sugarcane |
-| Energy | Solar Farms |
-| Natural Ecosystems | Mangroves, Tropical Dry Forest, Glaciers, Tropical Coastline, Desert Regions, Volcanic Terrain |
-| Climate Risk | Wildfire Zones |
+AlphaEarth describes each piece of land with 64 numbers a year. We subtract 2018 from 2025 for every square, and what is left describes the change. A forest that became a mine leaves a different mark than a field that became a solar farm, so a few examples are enough to look for more. A new search takes one to three minutes.
 
-Each map uses verified reference coordinates. Featured maps have pre-rendered tiles for instant loading.
+## What runs it
 
-## Quick start
+| Part | What it does |
+|---|---|
+| [AlphaEarth embeddings](https://developers.google.com/earth-engine/datasets/catalog/GOOGLE_SATELLITE_EMBEDDING_V1_ANNUAL) | Describe the land in 2018 and in 2025 |
+| BigQuery | Holds the change of 1.4 billion squares and ranks them. Tables are grouped by country, so a search in Chile reads only Chile |
+| Gemini on Vertex AI | Reads the question and checks the pictures |
+| Cloud Run and Cloud Tasks | One service for the pages, always on, and one that starts only for new searches |
+| Cloud Storage and Firebase Hosting | Keep the saved searches and serve the site |
+| React, MapLibre and FastAPI | The page and the service behind it |
 
-### Prerequisites
+## How accurate it is
 
-- [Go](https://go.dev/) 1.22+
-- [Node.js](https://nodejs.org/) 20+
-- [Python](https://python.org/) 3.11+
-- [Docker](https://docker.com/) (for PostgreSQL)
-- [Google Earth Engine](https://earthengine.google.com/) account (for data pipeline and 10m refinement)
+On December 29, 2026 we ran each search five times in South America, from different examples. An AI model then graded the results from their pictures, mixed with as many random places and without knowing which were which.
 
-### 1. Clone and install
+| Search | Right | Verdict |
+|---|---|---|
+| Gold mines | 97 of 100 | Good |
+| Solar farms | 83 of 83, but one of the five runs found only 3 places | Good. We also used solar farms to tune the search, so this is not an untouched test |
+| Reservoirs in Brazil | 76 of 94 | Below the mark we set before testing, 16 of 20 in four of the five runs |
+
+What to watch for:
+
+- **Nobody has visited these places.** Expect some mistakes.
+- **Examples from far away work worse.** Reservoirs in Southeast Asia got 46 of 71 with examples from other parts of the world. One run with local examples got 19 of 20. The app looks for local examples first, and says so when it finds too few.
+- **Pictures cannot tell everything.** They show a mine, not which metal it digs, and an orchard, not always which fruit.
+- **Dates are approximate.** Filters such as "since 2023" were right for 72% of 120 places.
+- **Small things are missed.** The search works in squares of 320 meters.
+
+Every test, with the ones that failed, is in the [build plan](poc/change-search/BUILD_PLAN.md) and the [first report](poc/change-search/REPORT.md).
+
+## Use it from an AI assistant
+
+Similar Earth is also an MCP server, so Claude, ChatGPT and other assistants can read the saved searches and look at the pictures. Add this address and sign in with Google. The [connector page](https://similar.earth/?connect) has the steps for each app.
+
+```
+https://similar.earth/mcp
+```
+
+It cannot start new searches yet. We keep the questions people ask through it, to learn what they need.
+
+## Run your own copy
+
+You need a Google Cloud project with billing, the [gcloud CLI](https://cloud.google.com/sdk/docs/install), Python 3.11 and Node.js 22. Start with South America. It is about a tenth of the world and enough to try everything except "looks like" searches.
+
+**1. Set it up.** Our project is called `tierra-ai`, and the name is written in the code. Replace it with yours:
 
 ```bash
-git clone https://github.com/pariosur/similar-earth.git
-cd similar-earth
-cp .env.example .env
+git clone https://github.com/pariosur/similar-earth.git && cd similar-earth
+grep -rl tierra-ai change poc/change-search/judge.py | xargs perl -pi -e 's/tierra-ai/YOUR-PROJECT/g'
 
-# Frontend
-cd frontend && npm install && cd ..
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install --require-hashes -r change/requirements.txt && pip install shapely
 
-# Python
-cd python && pip install -r requirements.txt && cd ..
+gcloud auth login && gcloud auth application-default login
+gcloud services enable bigquery.googleapis.com aiplatform.googleapis.com --project YOUR-PROJECT
 ```
 
-### 2. Generate the embedding grid
-
-Requires a Google Earth Engine account.
+**2. Load the data.** This reads Google's public AlphaEarth files and writes 173 million squares to BigQuery:
 
 ```bash
-# Export AlphaEarth embeddings from Earth Engine (runs 2-4 hours on GEE servers)
-python scripts/export_global_embeddings.py
-
-# Download the GeoTIFF tiles from Google Drive, then convert:
-python scripts/build_grid_bin.py ~/Downloads/alphaearth_embeddings_2km_2025*.tif
+python change/load.py step
+python change/load.py build south_america   # picks up where it stopped
+python change/load.py send south_america
+python change/load.py small south_america
+python change/load.py sample south_america
+python change/load.py mapped                # places from OpenStreetMap, to find examples
+mkdir -p poc/change-search/data && cp change/data/aef_index.parquet poc/change-search/data/
 ```
 
-Creates `data/grid.bin` (~8.5 GB): 64-dimensional int8 embeddings for every 2km land pixel on Earth.
-
-### 3. Precompute featured maps
+**3. Start it**, then open http://localhost:3000/new.html:
 
 ```bash
-# Compute similarity scores for all featured maps
-python scripts/precompute_layers.py
-
-# Pre-render PNG tiles for instant loading
-python scripts/prerender_tiles.py --max-zoom 8
+CHANGE_TABLE=change.south_america CHANGE_FREE=100 uvicorn --app-dir change service:app --port 8090
+cd frontend && npm ci && npm run dev        # in a second terminal
 ```
 
-### 4. Place search (optional)
+`CHANGE_FREE` is how many new searches you get without signing in. To let people sign in, make your own Google client ID and set it as `CHANGE_GOOGLE_CLIENT`.
 
-```bash
-# Align annual-mean temperature (e.g. ERA5-Land) and Natural Earth countries to the grid
-python scripts/build_search_metadata.py data/grid.bin temperature.tif ne_admin0.gpkg data/search_metadata.bin
-```
+[`change/deploy.sh`](change/deploy.sh) puts it on Cloud Run, and [`change/limits.py`](change/limits.py) sets the spending caps and email alerts. Read both first: they are written for our setup, with our names and limits. The "looks like" table comes from the grid of the [first version](docs/first-version.md), with `change/load_looks.py`.
 
-Set `OPENAI_API_KEY` (prompt parsing) and `GEONAMES_USERNAME` (place lookup) to enable the Find places tab. For offline result names, put `cities5000.zip`, `admin1CodesASCII.txt` and `countryInfo.txt` from [GeoNames](https://download.geonames.org/export/dump/) in `data/`.
+### What it costs
 
-### 5. Run
+| | About |
+|---|---|
+| One new search | 12 to 26 cents in our December 2026 tests, most of it Gemini. The price of the model we use doubles on January 1, 2027 |
+| Opening a saved search | Almost nothing |
+| Storing the whole world in BigQuery | $3 a month for 134 GB |
+| Loading the whole world | $15 of BigQuery, once |
 
-```bash
-make dev
-```
+By default the service stops new searches when they reach $5 in a day. Change it with `CHANGE_DAY_LIMIT`.
 
-Starts PostgreSQL (Docker), Go API server, Python GEE service, and Vite frontend. Open http://localhost:3000.
+## Where things are
 
-## Architecture
-
-```
-Frontend (React + MapLibre GL)
-    |
-Go API Server (Fiber)
-    |-- Pre-rendered tiles (static PNGs, zoom 2-8)
-    |-- Similarity engine (int8 dot product, parallel)
-    |-- Grid (8.5 GB, memory-mapped)
-    |-- Place search (OpenAI prompt parser + filtered scan)
-    |-- COG fetcher (10m on-demand via Earth Engine)
-    |
-Python GEE Service (FastAPI)
-    |-- Earth Engine computePixels (10m refinement)
-    |-- Terrain, landcover, biophysical data
-    |
-PostgreSQL
-    |-- Maps, queries, event logs
-```
-
-### Data pipeline
-
-```
-Earth Engine (AlphaEarth V1 Annual)
-  -> export_global_embeddings.py -> 64-band GeoTIFF (2km)
-  -> build_grid_bin.py -> grid.bin (8.5 GB, int8)
-  -> precompute_layers.py -> scores_*.bin (665 MB per map)
-  -> build_search_metadata.py -> search_metadata.bin (country + temperature per pixel)
-  -> prerender_tiles.py -> tiles/{slug}/{z}/{x}/{y}.png
-```
-
-### Resolution: 2km vs 10m
-
-The app operates at two resolution levels:
-
-- **2km (Global scan):** Pre-computed. Every land pixel on Earth is compared against your reference pins using the 8.5 GB memory-mapped embedding grid. Results are instant because the similarity scores are already calculated. This is what you see at zoom levels 2-9.
-- **10m (Detail scan):** On-demand. When you zoom past level 10 and click "10M", the app fetches 10-meter AlphaEarth embeddings from Google Earth Engine in real time. Each 256x256 tile takes ~3 seconds on first load. This reveals field-level patterns invisible at 2km.
-
-### Tile caching
-
-HD tiles are expensive (each one calls Earth Engine), so they're cached aggressively:
-
-1. **In-memory cache:** up to 10,000 tiles in an LRU cache. Instant on repeat views.
-2. **Disk cache:** HD tiles are saved to `tiles/{slug}/{z}/{x}/{y}.png` on first compute. Survives server restarts.
-3. **Pre-rendered tiles:** Featured maps have tiles pre-rendered at zoom 2-8 via `scripts/prerender_tiles.py`. Served as static PNGs by nginx, no computation needed.
-
-First-time HD views take ~3s per tile, but everything after that is instant.
-
-## Adding a new map
-
-1. Add reference coordinates to `data/layer_references.json`:
-
-```json
-{
-  "my-map": {
-    "name": "My Map",
-    "category": "Conservation",
-    "featured": true,
-    "pins": [
-      {"lat": 12.34, "lng": 56.78, "label": "Location Name, Country"}
-    ]
-  }
-}
-```
-
-2. Precompute and render:
-
-```bash
-python scripts/precompute_layers.py --layer my-map
-python scripts/prerender_tiles.py --layer my-map
-```
-
-3. Restart the server. New map appears in the gallery.
+- `change/` is the search, the service, the MCP server, the data loading and the deploy scripts
+- `frontend/src/next/` is the page
+- `poc/change-search/` has the tests, the plan and the picture check that the service uses
+- Everything else is the [first version](docs/first-version.md), a world map of places that look alike
 
 ## Contributing
 
-Contributions welcome, especially:
+Bug reports and pull requests are welcome. A search that gives wrong places is a useful bug report: include its link. Before a pull request, run these. The Python tests spend nothing, but they need two small files that step 2 above makes, `step.json` and `countries.json`:
 
-- Verified reference coordinates for new maps
-- Bug fixes and performance improvements
-- New categories and use cases
+```bash
+python change/test_service.py && python change/test_people.py && python change/test_connector.py
+cd frontend && npx eslint src/next && npm run build
+```
 
-When adding coordinates, verify each one in Google Maps satellite view. Quality over quantity.
+## Data and licenses
 
-## Tech stack
+- The AlphaEarth Foundations Satellite Embedding dataset is produced by Google and Google DeepMind, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- The pictures contain modified Copernicus Sentinel data, 2018 to 2025, read from the Microsoft Planetary Computer.
+- Example places are © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL, most of them through Overture Maps.
+- Place names come from [GeoNames](https://www.geonames.org/), CC BY 4.0, and country borders from Natural Earth.
+- Temperatures are ERA5-Land averages for 1991 to 2020, from the Copernicus Climate Change Service.
 
-- **Backend:** Go (Fiber), PostgreSQL
-- **Frontend:** React, TypeScript, Vite, Tailwind CSS, MapLibre GL JS
-- **Data:** Google AlphaEarth embeddings, Earth Engine, ESA WorldCover
-- **Basemap:** CARTO Dark Matter (free, no API key)
-
-## Attribution
-
-The AlphaEarth Foundations Satellite Embedding dataset is produced by Google and Google DeepMind, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/). Annual mean temperature (1991–2020) from Copernicus ERA5-Land; place names from [GeoNames](https://www.geonames.org/) (CC-BY 4.0); country borders from Natural Earth.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+The code is MIT. See [LICENSE](LICENSE).
