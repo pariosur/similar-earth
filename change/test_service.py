@@ -254,4 +254,24 @@ V.save("avocado", dict(next(x for x in V.everything() if x["status"] == "done"),
 assert V.old_map(next(V.uuid.UUID(k) for k, v in V.OLD.items() if v == "avocado"))["id"] == "avocado", "an old link opens the saved search"
 assert refused(lambda: V.old_map(V.uuid.uuid4()), 404)
 assert len(V.OLD) == 14
+# taking the site offline when it sends out too much
+G, did = V.guard, []
+state = dict(gb=(1, 2), releases=[dict(type="DEPLOY", version=dict(name="v9"))])
+G.sent = lambda start, now: state["gb"][start == V.time.time() // 86400 * 86400 - (V.time.gmtime().tm_mday - 1) * 86400 and V.time.gmtime().tm_mday > 1]
+G.call = lambda url, body=None: did.append((url.split("releases")[1], body)) if body is not None else dict(releases=state["releases"])
+assert "GB today" in G.check() and not did
+state["gb"] = (51, 60)
+assert G.check() == "off" and did.pop() == ("", dict(type="SITE_DISABLE", message=G.WHY))
+state["releases"].insert(0, dict(type="SITE_DISABLE", message=G.WHY))
+G.check()
+assert not did, "once is enough"
+state["gb"] = (0, 60)
+assert G.check() == "on" and did.pop() == ("?versionName=v9", {}), "back the next day"
+state["releases"][0]["message"] = "the owner did this"
+G.check()
+assert not did, "it never undoes what the owner did"
+if V.time.gmtime().tm_mday > 1:
+    state.update(gb=(0, 301), releases=state["releases"][1:])
+    assert G.check() == "off", "the month has a limit too"
+assert refused(lambda: V.watch(SimpleNamespace(headers={})), 403), "strangers cannot call it"
 print("all good")

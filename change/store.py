@@ -12,6 +12,7 @@ import time
 DISK = os.environ.get("CHANGE_DISK", "")
 SAVED = os.environ.get("CHANGE_SAVED", (DISK or os.path.dirname(os.path.abspath(__file__)) + "/data") + "/searches")
 kept = {}
+listed = dict(at=0, files=[])
 lock = threading.RLock()
 os.makedirs(SAVED, exist_ok=True)
 
@@ -49,6 +50,8 @@ def save(name, doc):
             f.write(text)
         os.replace(f"{SAVED}/{name}.json{part}", f"{SAVED}/{name}.json")
         keep(name, text)
+        if name + ".json" not in listed["files"]:
+            listed["at"] = 0
 
 
 def drop(name):
@@ -58,11 +61,19 @@ def drop(name):
             os.remove(f"{SAVED}/{name}.json")
 
 
+def files():
+    """What is in the folder. Google charges for every look at a bucket, so it looks at most once in 5 seconds."""
+    with lock:
+        if time.time() - listed["at"] > 5:
+            listed.update(at=time.time(), files=[f for f in os.listdir(SAVED) if f.endswith(".json")])
+        return listed["files"]
+
+
 def running(d):
     """A search that has not moved for an hour was cut off. It must not block new ones forever."""
     return d["status"] == "running" and d["updated"] > time.time() - 3600
 
 
 def everything():
-    names = (f[:-5] for f in os.listdir(SAVED) if f.endswith(".json") and not f.startswith("_"))
+    names = (f[:-5] for f in files() if not f.startswith("_"))
     return [d for d in map(load, names) if d]

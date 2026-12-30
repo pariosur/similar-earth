@@ -13,6 +13,7 @@ GET  /near?lat=1&lon=2, /find?q=Cusco  the town at a point, and the point of a t
 GET, POST, DELETE /me                  their searches and how many are left, sign in, and sign out. DELETE /me?forget=true deletes the account
 POST /changes/ID/more                  up to 20 places instead of 10
 POST /changes/ID/flag {"place": "..."} "this is not one"
+POST /guard                            for Cloud Scheduler: goes offline when it sends out too much data. See guard.py
 POST /mcp                              the same saved searches, for AI assistants. See connector.py. Signing in for them is in apps.py
 GET, POST /allow/ID                    what an app that wants to connect is called, and yes or no
 GET  /changes/ID/PLACE/2018.jpg        a picture of one of its places, any year from 2018 to 2025. e0 is its first example, e1 the next
@@ -47,6 +48,7 @@ import agent
 import apps
 import connector
 import featured
+import guard
 import judge
 import names
 import people
@@ -86,7 +88,11 @@ def spend(dollars):
         day = f"_spent_{time.strftime('%Y-%m-%d', time.gmtime())}"
         if dollars:
             save(f"{day}_{ME}", {"dollars": (load(f"{day}_{ME}") or {"dollars": 0})["dollars"] + dollars})
-        return sum((load(f[:-5]) or {"dollars": 0})["dollars"] for f in os.listdir(store.SAVED) if f.startswith(day) and f.endswith(".json"))
+        total = sum((load(f[:-5]) or {"dollars": 0})["dollars"] for f in store.files() if f.startswith(day))
+        for part in (.5, .8):
+            if total - dollars < DAY_LIMIT * part <= total:
+                print(f"ALERT {part:.0%} of today's {DAY_LIMIT:g} dollars for searches is used", flush=True)  # limits.py sends lines like this by email
+        return total
 
 
 def settle():
@@ -295,14 +301,25 @@ async def protect(request, call_next):
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
 
 
-@app.post("/run/{name}")
-def run(name: str, request: Request):
-    """Only for Cloud Tasks. Stays open until the search is done."""
+def only_robot(request):
     try:
         g = people.google(request.headers.get("authorization", "").removeprefix("Bearer "), URL)
         assert URL and ROBOT and g["email"] == ROBOT and g["email_verified"]
     except Exception:
         raise HTTPException(403, "Not for you.")
+
+
+@app.post("/guard")
+def watch(request: Request):
+    """Only for Cloud Scheduler, every 10 minutes. See guard.py."""
+    only_robot(request)
+    return dict(done=guard.check())
+
+
+@app.post("/run/{name}")
+def run(name: str, request: Request):
+    """Only for Cloud Tasks. Stays open until the search is done."""
+    only_robot(request)
     store.kept.pop(name, None)  # the copy that shows the pages may have changed it since we last ran it
     d = find(name)
     if d["status"] == "running":  # the queue may send the same one twice

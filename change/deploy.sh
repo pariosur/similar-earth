@@ -2,6 +2,7 @@
 # Puts the change search on Cloud Run. Run it from the repo root. Safe to run again: it only makes what is missing, then sends the new version.
 #   change/deploy.sh          everything
 #   change/deploy.sh data     only the saved searches and their pictures
+# The email alerts and the caps on what Google can charge are in change/limits.py
 set -euo pipefail
 P=tierra-ai R=us-central1 NAME=similar-earth-search BUCKET=gs://tierra-ai-similar-earth
 ROBOT=$NAME@$P.iam.gserviceaccount.com QUEUE=projects/$P/locations/$R/queues/searches IMAGE=$R-docker.pkg.dev/$P/similar-earth/search
