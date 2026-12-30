@@ -44,7 +44,15 @@ export default function MapView({ dots = [], center, onCenter }: { dots?: Dot[];
   })
 
   useEffect(() => {
-    const m = new maplibregl.Map({ container: box.current!, style: STYLE, center: [10, 20], zoom: 1.5, attributionControl: { compact: true } })
+    let m: maplibregl.Map
+    try {
+      m = new maplibregl.Map({ container: box.current!, style: STYLE, center: [10, 20], zoom: 1.5, attributionControl: { compact: true } })
+    } catch {
+      // the map needs WebGL. Without this the error would take the whole page down, pictures included
+      box.current!.textContent = 'This browser cannot show the map, because its 3D graphics (WebGL) are off.'
+      box.current!.style.padding = '16px'
+      return
+    }
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
     m.on('moveend', () => {
       const c = m.getCenter().wrap()
