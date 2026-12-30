@@ -287,7 +287,7 @@ assert V.ask(V.Ask(lat=41, lon=2))["status"] == "running" and len(begun) == 6
 for b in begun[:5]:
     V.store.drop(b)
 V.spend(1.6)
-stranger = dict(id="v1", email="", address="1", searches={}, known=False)
+stranger = dict(id="v1", email="", name="", address="1", searches={}, known=False)
 assert refused(lambda: V.ask(V.Ask(lat=60, lon=2), stranger), 429) and V.ask(V.Ask(lat=60, lon=2), dict(stranger, email="a@x.y"))["id"], "people without an account share half of the day"
 V.start = lambda name: V.work(name)
 

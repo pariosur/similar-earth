@@ -92,7 +92,7 @@ def connect(saved, one, picture, spots, ask):
                 return dict(status="question", ask_the_user="No clear picture was found. Which place looks like what you mean?", next="Then call plan_search again with the whole question.")
             return dict(status="choose", go=out["go"], title=out["title"], ask_the_user="Which of these should the results look like?",
                         places=[dict(spot=i, name=n, picture=f"{SITE}/spots/{out['go']}/{i}.jpg") for i, n in enumerate(names)],
-                        next="Show the user these places with their pictures. When they choose, call start_search with this go and the spot. It is free.")
+                        new_searches_left_today=people.left(person()), next="Show the user these places with their pictures. When they choose, call start_search with this go and the spot.")
         if out["status"] == "ask":
             return dict(status="question", ask_the_user=out["message"], **({"answers": out["options"]} if out["options"] else {}), next="Then call plan_search again with the whole question.")
         return dict(status="refused", message=out["message"], **({"these_would_work": out["options"]} if out["options"] else {}))
@@ -146,7 +146,7 @@ def connect(saved, one, picture, spots, ask):
                      spot: Annotated[int, Field(ge=0, le=3, description="Only for places that look alike: the number of the place the user chose")] = 0,
                      leave_out: Annotated[list[str], Field(max_length=5, description="Only after check_examples: the examples that are wrong, such as \"e0\"")] = []) -> dict:  # noqa: B006
         """Start a planned search, after the user agreed. A search for a change first finds known examples and then stops: get_search says check_examples.
-        Show them to the user, and call this again to go on. A search for a change counts towards their daily limit. Anybody can open the result, without seeing who asked."""
+        Show them to the user, and call this again to go on. Every new search counts towards their daily limit. Anybody can open the result, without seeing who asked."""
         note("start_search", search=go)
         return reply(get(lambda: ask(person(), go=go, spot=spot, agree=True, leave_out=leave_out)))
 

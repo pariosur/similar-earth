@@ -579,7 +579,7 @@ Most countries cost a few cents or less for the BigQuery part. Stopping early cu
 | Signed-in user | Suggested: 3 a day | Open to all, plus "My searches" |
 
 - Give a visitor a hidden anonymous account when they start their first new search, not on every page view. When they sign in, link it so that search moves into their account.
-- A question that matches a saved search does not use up the free one. Neither does a "looks like" search, at about 2 cents each, or a search that fails. "Looks like" searches still count towards the daily limit.
+- A question that matches a saved search does not use up the free one. Neither does a search that fails or finds nothing. A new "looks like" search counts like a search for a change, since December 30, 2026.
 - Clearing cookies or using a private window gives a fresh visitor. Also limit new searches without an account to 3 a day per network address, so an office or school is not blocked after one. The daily spending limit covers the rest.
 - The service checks sign-in and limits itself. The page only shows them.
 - Store the account id, email and name, and nothing else. Add a short privacy page and a way to delete the account before launch.

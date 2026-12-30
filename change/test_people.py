@@ -106,6 +106,24 @@ phone(V.sign_out)
 assert phone.cookie is None and phone.me()["email"] == "" and ana.me()["email"], "signing out on one device leaves the other"
 phone.cookie = gone
 assert phone.me()["email"] == ""
+V.S.looks = lambda *a, **k: [dict(row=1, col=1, lat=10, lon=10, warmer=None)]
+V.names.near = lambda lat, *_: dict(name=f"Town {lat}", region=f"R{lat}", country="C")
+like = lambda b, lat: b(V.asked, V.Ask(lat=lat, lon=0))  # noqa: E731
+eva = Browser("7")
+first = like(eva, 1)["id"]
+end(first)
+assert eva.me()["left"] == 0 and like(eva, 1)["id"] == first, "a search for places that look alike counts too, and the same one again is free"
+no = like(eva, 2)
+assert no["status"] == "signin" and eva.new()["status"] == "signin", "one free search, of either kind"
+eva(V.sign_in, V.SignIn(credential="eva"))
+end(eva(V.asked, V.Ask(go=no["go"]))["id"])
+assert eva.me()["left"] == 2, "it goes on after signing in, and counts"
+end(like(eva, 3)["id"], "none")
+assert eva.me()["left"] == 2, "one that found nothing does not"
+for lat in (4, 5):
+    end(like(eva, lat)["id"])
+assert "tomorrow" in like(eva, 6)["message"] and "tomorrow" in eva.new()["message"]
+eva(V.sign_out, forget=True)
 ana(V.sign_out, forget=True)
 assert not any(f.startswith("_person-g") for f in os.listdir(V.SAVED)) and V.load(a), "the account is gone, the public search stays"
 

@@ -371,10 +371,18 @@ def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=N
     key = json.dumps([round(p["lat"], 3), round(p["lon"], 3), sorted(countries), sorted(without), climate, min_c, max_c, by_min, by_max])
     name = "like-" + (re.sub(r"[^a-z0-9]+", "-", p["name"].lower()).strip("-")[:40] + "-" + hashlib.md5(key.encode()).hexdigest()[:8]).strip("-")
     ready = lambda: (d := load(name)) and (d["status"] in ("done", "none") or running(d))  # noqa: E731
+
+    def no():  # a new one counts like a search for a change
+        need_room(LOOK, who)
+        if who and (said := people.stop(who)):
+            go = "like-" + hashlib.md5(name.encode()).hexdigest()[:16]  # so it can start as soon as they are signed in
+            save(f"_draft-{go}", dict(mode="looks", seen=True, spots=[p], title=title, countries=list(countries), without=list(without), climate=climate, min_c=min_c, max_c=max_c, by_min=by_min, by_max=by_max))
+            return dict(said, go=go)
     with lock:
         if ready():
             return public(load(name))
-        need_room(LOOK, who)
+        if said := no():
+            return said
     r = S.looks(p["lat"], p["lon"], countries, without, climate, min_c, max_c, n=2 * POOL, by_min=by_min, by_max=by_max)
     settle()
     if r is None:
@@ -386,10 +394,13 @@ def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=N
     with lock:
         if ready():  # asked twice at the same moment
             return public(load(name))
-        need_room(LOOK, who)
+        if said := no():
+            return said
         save(name, dict(id=name, mode="looks", status="running", step="Comparing pictures", title=title, what="", countries=list(countries),
                         since=agent.BEFORE, note="", examples=[dict(name=p["name"], lat=p["lat"], lon=p["lon"], source="")], places=[],
                         pool=pool[:POOL], want=FIRST, flags={}, updated=time.time()))
+        if who:
+            people.remember(who, name, new=True)
     start(name)
     return public(load(name))
 
