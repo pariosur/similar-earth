@@ -8,9 +8,12 @@ const apiTarget = process.env.API_TARGET || 'http://localhost:8080'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: { rollupOptions: { input: ['index.html', 'new.html'] } },
   server: {
     port: 3000,
     proxy: {
+      // the change search service, for new.html
+      '^/(changes|near|find|old|me|allow)\\b': 'http://localhost:8090',
       '/api': {
         target: apiTarget,
         changeOrigin: true,

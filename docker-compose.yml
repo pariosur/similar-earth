@@ -1,3 +1,4 @@
+# For a laptop only. Every port is open to this computer and nobody else. Choose a database password in .env first, see .env.example.
 services:
   # ==========================================================================
   # Go API Server
@@ -7,10 +8,11 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       - PORT=8080
-      - DATABASE_URL=postgres://tierraai:tierraai@postgres:5432/tierraai?sslmode=disable
+      - DATABASE_URL=postgres://tierraai@postgres:5432/tierraai?sslmode=disable
+      - PGPASSWORD=${POSTGRES_PASSWORD:?Copy .env.example to .env and choose one}
       - GEE_SERVICE_URL=http://gee:8001
       - GRID_PATH=/app/data/grid.bin
       - SEARCH_METADATA_PATH=/app/data/search_metadata.bin
@@ -37,7 +39,7 @@ services:
       context: ./python
       dockerfile: Dockerfile
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
     environment:
       - GEE_PROJECT=${GEE_PROJECT:-tierra-ai}
     volumes:
@@ -50,10 +52,10 @@ services:
   postgres:
     image: pgvector/pgvector:pg16
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_USER: tierraai
-      POSTGRES_PASSWORD: tierraai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and choose one}
       POSTGRES_DB: tierraai
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -72,7 +74,7 @@ services:
     working_dir: /app
     command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./frontend:/app
       - frontend_node_modules:/app/node_modules

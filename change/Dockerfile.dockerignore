@@ -1,0 +1,15 @@
+# Only what the image needs. change/data alone is 73 GB
+*
+!change/*.py
+!change/requirements.txt
+!change/data/step.json
+!change/data/countries.json
+!change/data/looks.json
+!change/data/geonames
+!poc/change-search/judge.py
+!poc/change-search/data/aef_index.parquet
+!frontend
+frontend/node_modules
+frontend/dist
+**/.env*
+**/.DS_Store

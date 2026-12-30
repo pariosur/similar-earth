@@ -1,0 +1,4 @@
+data/
+pictures/
+.venv/
+__pycache__/

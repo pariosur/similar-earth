@@ -37,7 +37,7 @@ except Exception:
     ee.Initialize(project=PROJECT)
 
 # Database URL
-DATABASE_URL = os.getenv("DATABASE_URL", "postgres://tierraai:tierraai@localhost:5432/tierraai")
+DATABASE_URL = os.getenv("DATABASE_URL", "postgres://tierraai@localhost:5432/tierraai")  # the password comes from PGPASSWORD
 
 # Global database connection
 db_conn = None

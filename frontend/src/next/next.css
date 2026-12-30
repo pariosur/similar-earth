@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --color-night: #12121a; /* always dark: text on gold, labels on pictures */
+  --color-gold: #e3b448;
+  --color-ink: var(--ink); /* the page */
+  --color-fg: var(--fg); /* the text */
+  --color-card: var(--card);
+  --color-accent: var(--accent); /* gold text, darker on white so it can be read */
+  --color-soft: var(--soft);
+  --color-line: var(--line);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --dark: 0;
+    --ink: #ffffff;
+    --fg: #12121a;
+    --card: #f1f1f4;
+    --accent: #7d5a00;
+    --soft: rgba(18, 18, 26, 0.74);
+    --line: rgba(18, 18, 26, 0.24);
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --dark: 1;
+    --ink: #12121a;
+    --fg: #ffffff;
+    --card: #1a1a25;
+    --accent: #e3b448;
+    --soft: rgba(255, 255, 255, 0.76);
+    --line: rgba(255, 255, 255, 0.22);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) {
+      color-scheme: dark;
+      --dark: 1;
+      --ink: #12121a;
+      --fg: #ffffff;
+      --card: #1a1a25;
+      --accent: #e3b448;
+      --soft: rgba(255, 255, 255, 0.76);
+      --line: rgba(255, 255, 255, 0.22);
+    }
+  }
+  body { @apply bg-ink text-fg; }
+  button, a, summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
+
+@layer components {
+  .btn { @apply flex items-center justify-center gap-2 h-12 px-4 rounded-[14px] border border-line text-[15px] font-semibold; }
+  .btn:disabled { @apply opacity-50; cursor: default; }
+  .btn-gold { @apply bg-gold text-night border-gold font-bold; }
+  .tag { @apply text-[11px] font-bold tracking-[0.08em] uppercase text-accent; }
+  .year { @apply absolute rounded-md bg-night/85 text-white px-1.5 text-[11px] font-bold; }
+  .number { @apply flex items-center justify-center size-6 rounded-full bg-gold text-night text-xs font-bold; }
+}
