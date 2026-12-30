@@ -909,8 +909,8 @@ function Allow({ id }: { id: string }) {
   return (
     <Simple title={`Connect ${app.app}`}>
       <section className="mt-4 flex max-w-[560px] flex-col gap-4 rounded-[14px] bg-card p-4 text-[15px] leading-relaxed md:p-5">
-        <p><b>{app.app}</b> will be able to open the saved searches and their pictures for you.</p>
-        <p><b>We keep what you ask through it</b> and the searches it opens, with your account. It shows us what people look for. You can disconnect it, or delete your account and all of this, in My searches.</p>
+        <p><b>{app.app}</b> will be able to open the saved searches and their pictures for you, and start new searches. Those count towards your {me.daily} a day.</p>
+        <p><b>We keep what you ask through it</b> and the searches it opens or starts, with your account. It shows us what people look for. You can disconnect it, or delete your account and all of this, in My searches.</p>
         {me.email ? (
           <>
             <p className="text-soft">Signed in as {me.email}. Next you go back to <b className="break-all text-fg">{app.to}</b>. If you did not start this, press Cancel.</p>
@@ -934,7 +934,7 @@ const RULES = [
   ['What everybody can see', 'Every search has a public page with a title written by AI, the places found and the pictures. It never says who asked, and it does not show your exact words.'],
   ['What we send to others', 'Your question goes to Google Gemini, which works out what to look for. The search runs on Google Cloud. If you open a map, your browser loads it from Esri, and the lettering of this site comes from Google Fonts.'],
   ['If you sign in', 'We keep the account number Google gives us, your name, your email and the list of your searches. We do not get your password. We do not send you email, and we do not sell or share any of this.'],
-  ['If you connect an app', 'When you use our connector in Claude or another app, we keep what you ask through it, the searches it opens and the name of the app, with your account. We use this to see what people look for and to make the searches better. We do not see the rest of your chat. You can disconnect the app in My searches.'],
+  ['If you connect an app', 'When you use our connector in Claude or another app, we keep what you ask through it, the searches it opens or starts and the name of the app, with your account. We use this to see what people look for and to make the searches better. We do not see the rest of your chat. You can disconnect the app in My searches.'],
   ['Cookies', 'One cookie, set when you start your first new search or sign in. It keeps you signed in for up to 90 days and counts your searches. No ads.'],
   ['Counting visits', 'We count visits with Cloudflare Web Analytics. It uses no cookies and does not store your network address. Our servers also keep a log of the pages opened and the network address, for up to 30 days, to fix problems.'],
   ['Limits', 'Your network address is used for one day to limit how many new searches come from the same place without an account. If you report a wrong place, we keep a scrambled code made from it, so one person cannot report twice.'],
@@ -974,7 +974,7 @@ function Copy({ text }: { text: string }) {
   )
 }
 
-const ASKS = ['Show me new gold mines in Peru', 'Which saved searches do you have about forests?', 'Find new solar farms in Chile and show me the clearest one, before and after']
+const ASKS = ['Show me new gold mines in Peru', 'Which saved searches do you have about forests?', 'Find new solar farms in Chile and show me the clearest one, before and after', 'Search for places like the salt flats of Bolivia']
 const MCP = (import.meta.env.DEV ? 'https://similar.earth' : location.origin) + '/mcp' // the dev server has no connector
 const JSON_FILE = `{ "mcpServers": { "similar-earth": { "url": "${MCP}" } } }`
 
@@ -1040,7 +1040,7 @@ const Connect = () => (
     <div className="mt-3 flex max-w-[680px] flex-col gap-9 text-[15px] leading-relaxed">
       <section>
         <p className="text-soft">
-          Use our saved searches inside Claude, ChatGPT and other apps. Ask about places that changed, and get the places, their pictures before and after, and links. Free. You sign in with Google when you connect it.
+          Use Similar Earth inside Claude, ChatGPT and other apps. Ask about places that changed, and get the places, their pictures before and after, and links. Free. You sign in with Google when you connect it.
         </p>
         <h2 className="mt-7 text-lg font-bold">The address</h2>
         <Copy text={MCP} />
@@ -1058,15 +1058,15 @@ const Connect = () => (
       <section>
         <h2 className="text-lg font-bold">For developers</h2>
         <Apps list={TOOLS} />
-        <p className="mt-5">For any other MCP client, use the address with the Streamable HTTP transport. It signs in with OAuth and registers itself, so there is no client ID to fill in. There are three tools:</p>
+        <p className="mt-5">For any other MCP client, use the address with the Streamable HTTP transport. It signs in with OAuth and registers itself, so there is no client ID to fill in. There are five tools:</p>
         <dl className="mt-3 flex flex-col gap-2">
-          {[['list_searches', 'every saved search'], ['get_search', 'the places in one search, with coordinates and links'], ['see_place', 'the pictures of one place']].map(([name, what]) => (
+          {[['list_searches', 'every saved search'], ['plan_search', 'says what a new search would look for'], ['start_search', 'starts it, once you agree'], ['get_search', 'the places in one search, with coordinates and links'], ['see_place', 'the pictures of one place']].map(([name, what]) => (
             <div key={name}><dt className="inline"><code className="font-semibold">{name}</code></dt> <dd className="inline text-soft">{what}</dd></div>
           ))}
         </dl>
       </section>
       <p className="text-soft">
-        The connector reads saved searches. To look for something new, <Link to="?" className="underline">search here</Link>, and your assistant can read the result once it is finished.
+        Opening saved searches is always free. You get 3 new searches a day, together with the ones you start here on the site. A new search takes one to three minutes, and your assistant first tells you what it will look for.
       </p>
     </div>
   </Simple>

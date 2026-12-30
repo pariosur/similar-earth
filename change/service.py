@@ -449,14 +449,19 @@ def begin_search(spec, sure=True, who=None):
 @app.post("/changes")
 def asked(q: Ask, request: Request, response: Response):
     who = people.who(request)
+    out = answer(q, who)
+    if "id" in out and not who["known"] and load("_person-" + who["id"]):  # their first new search, so now they get a cookie
+        people.session(who["id"], request, response)
+    return out
+
+
+def answer(q, who):
+    """Every question goes through here, from the page and from connected apps, so the limits are the same."""
     if people.too_many(who):
         raise HTTPException(429, "That is a lot of questions for one day. Please come back tomorrow. Saved searches still work.")
     out = ask(q, who)
-    if "id" in out:
-        if who["known"]:
-            people.remember(who, out["id"])
-        elif load("_person-" + who["id"]):  # their first new search, so now they get a cookie
-            people.session(who["id"], request, response)
+    if "id" in out and who["known"]:
+        people.remember(who, out["id"])
     return out
 
 
@@ -663,7 +668,7 @@ def flag(name: str, f: Flag, request: Request):
     return dict(ok=True)
 
 
-mcp, routes = connector.connect(saved, one, picture)
+mcp, routes = connector.connect(saved, one, picture, lambda who, **q: answer(Ask(**q), who))
 app.router.routes.extend(routes)
 
 
