@@ -66,7 +66,7 @@ LEFT = 120, 70, 45, 20  # seconds: a whole search, and at least this much left i
 DATED = 2019  # the first pictures are from the summer of 2018, so "since 2019" needs no date check
 EACH = 3  # places from one country when the area is big, or a worldwide search shows only India
 HOME = ["cleared-field-or-pasture-that-was-dense-rainforest-in-2018-amazon", "barren-or-shrubby-burn-scar-that-was-dense-forest-in-2018-california-us",
-        "newly-flooded-reservoir-behind-a-dam-tr", "gold-mine-pe", "new-residential-neighborhood-built-on-desert-sand-eg",
+        "newly-flooded-reservoir-behind-a-dam-tr", "gold-mine-pe", "lithium-evaporation-pond-that-was-natural-salt-flat-in-2018-puna-de-atacama-ar",
         "solar-farm-andalusia-es-since-2023", "solar-farm-world", "greenhouse-ma",
         "like-finney-county-kansas-6a831213", "glaciers", "like-glen-coe-scottish-highlands-5f770373", "volcanic-terrain",
         "like-chianti-hills-near-greve-tuscany-ae9da89b", "sugarcane", "like-deadvlei-surrounding-dunes-1fef147e", "avocado"]
