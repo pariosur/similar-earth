@@ -650,7 +650,7 @@ Decided on December 29, 2026. The new app launches straight on Google, and the o
 
 - **The domain.** Firebase Hosting stands in front of the pages (`change/hosting.py`). It lets only a cookie named `__session` through, and stops a request after 60 seconds.
 - **Old maps.** The 14 old public maps are saved searches in the new app, and their old links open them.
-- **Counting visits.** Plausible stays behind. Cloudflare Web Analytics is the free replacement I suggested. Not decided yet.
+- **Counting visits.** Plausible stays behind. Cloudflare Web Analytics replaces it, free. It shows the last six months and counts visits, not people.
 
 ## Not in the first version
 

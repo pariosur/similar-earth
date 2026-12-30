@@ -257,9 +257,9 @@ PAGE = os.environ.get("CHANGE_PAGE", "")
 INLINE = [base64.b64encode(hashlib.sha256(x.encode()).digest()).decode() for x in re.findall(r"<script>(.*?)</script>", open(PAGE + "/index.html").read(), re.S)] if PAGE else []
 HEADERS = {
     "Content-Security-Policy": "; ".join((
-        "default-src 'self'", "script-src 'self' https://accounts.google.com/gsi/client" + "".join(f" 'sha256-{h}'" for h in INLINE),
+        "default-src 'self'", "script-src 'self' https://accounts.google.com/gsi/client https://static.cloudflareinsights.com/beacon.min.js" + "".join(f" 'sha256-{h}'" for h in INLINE),
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style", "font-src https://fonts.gstatic.com",
-        "img-src 'self' data: blob: https://server.arcgisonline.com", "connect-src 'self' https://server.arcgisonline.com https://accounts.google.com/gsi/",
+        "img-src 'self' data: blob: https://server.arcgisonline.com", "connect-src 'self' https://server.arcgisonline.com https://accounts.google.com/gsi/ https://cloudflareinsights.com",
         "frame-src https://accounts.google.com/gsi/", "worker-src 'self' blob:", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'")),
     "Strict-Transport-Security": "max-age=31536000", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin", "Cross-Origin-Opener-Policy": "same-origin-allow-popups"}

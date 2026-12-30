@@ -873,7 +873,7 @@ const RULES = [
   ['What we send to others', 'Your question goes to Google Gemini, which works out what to look for. The search runs on Google Cloud. If you open a map, your browser loads it from Esri, and the lettering of this site comes from Google Fonts.'],
   ['If you sign in', 'We keep the account number Google gives us, your name, your email and the list of your searches. We do not get your password. We do not send you email, and we do not sell or share any of this.'],
   ['Cookies', 'One cookie, set when you start your first new search or sign in. It keeps you signed in for up to 90 days and counts your searches. No ads.'],
-  ['Counting visits', 'We count visits with Plausible, on our own server. It uses no cookies and does not follow you to other sites. Our servers also keep a log of the pages opened and the network address, for up to 30 days, to fix problems.'],
+  ['Counting visits', 'We count visits with Cloudflare Web Analytics. It uses no cookies and does not store your network address. Our servers also keep a log of the pages opened and the network address, for up to 30 days, to fix problems.'],
   ['Limits', 'Your network address is used for one day to limit how many new searches come from the same place without an account. If you report a wrong place, we keep a scrambled code made from it, so one person cannot report twice.'],
   ['Deleting', 'Open My searches and press Delete my account. Your name, email and list are removed at once. The searches stay public, because nothing in them says who asked.'],
 ]
