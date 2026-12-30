@@ -31,7 +31,8 @@ if [ "${1:-}" = data ]; then data; exit; fi
 gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudtasks.googleapis.com iam.googleapis.com
 have gcloud storage buckets describe $BUCKET || gcloud storage buckets create $BUCKET --location=$R --uniform-bucket-level-access --public-access-prevention
 have gcloud artifacts repositories describe similar-earth --location=$R || gcloud artifacts repositories create similar-earth --location=$R --repository-format=docker
-have gcloud tasks queues describe searches --location=$R || gcloud tasks queues create searches --location=$R --max-concurrent-dispatches=4 --max-attempts=4 --min-backoff=10s
+have gcloud tasks queues describe searches --location=$R || gcloud tasks queues create searches --location=$R
+gcloud tasks queues update searches --location=$R --max-concurrent-dispatches=4 --max-attempts=4 --min-backoff=10s --quiet >/dev/null
 
 # the account the service runs as. It can use Gemini, read our tables, and use the bucket and the queue. Nothing else
 have gcloud iam service-accounts describe $ROBOT || { gcloud iam service-accounts create $NAME --display-name="Similar Earth search"; sleep 10; }

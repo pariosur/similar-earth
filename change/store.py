@@ -3,9 +3,11 @@
 On Cloud Run the folder is a Cloud Storage bucket, set with CHANGE_DISK. Reading a file there takes a while, so what was read is kept in memory.
 The pages come from one copy only, which also keeps accounts and limits. Searches run in other copies, which only write the search they were given.
 ponytail: more than one copy for the pages needs Firestore."""
+import errno
 import json
 import os
 import threading
+import time
 
 DISK = os.environ.get("CHANGE_DISK", "")
 SAVED = os.environ.get("CHANGE_SAVED", (DISK or os.path.dirname(os.path.abspath(__file__)) + "/data") + "/searches")
@@ -17,11 +19,17 @@ os.makedirs(SAVED, exist_ok=True)
 def load(name):
     text = kept.get(name)
     if text is None:
-        try:
-            with open(f"{SAVED}/{name}.json") as f:
-                text = f.read()
-        except FileNotFoundError:
-            return None
+        for left in range(9, -1, -1):
+            try:
+                with open(f"{SAVED}/{name}.json") as f:
+                    text = f.read()
+                break
+            except FileNotFoundError:
+                return None
+            except OSError as e:  # in a bucket, another copy replaced it while we were reading
+                if e.errno != errno.ESTALE or not left:
+                    raise
+                time.sleep(.05)
         keep(name, text)
     return json.loads(text)
 

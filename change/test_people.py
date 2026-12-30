@@ -137,4 +137,19 @@ assert V.load("kept") == dict(status="done"), "kept in memory, and nobody can ch
 V.save("kept", dict(status="running"))
 os.remove(f"{V.SAVED}/kept.json")
 assert V.load("kept") is None, "a running search is read again every time"
+import builtins, errno, store
+real, stale = builtins.open, [2]
+def flaky(*a, **k):
+    if stale[0]:
+        stale[0] -= 1
+        raise OSError(errno.ESTALE, "Stale file handle")
+    return real(*a, **k)
+store.save("replaced", dict(ok=True))
+store.kept.clear()
+builtins.open = flaky
+try:
+    assert store.load("replaced") == dict(ok=True) and not stale[0], "a file that is replaced while it is read is read again"
+finally:
+    builtins.open = real
+store.drop("replaced")
 print("all good")
