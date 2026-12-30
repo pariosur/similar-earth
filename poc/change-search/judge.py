@@ -4,20 +4,21 @@ import base64
 import io
 import json
 import os
-import subprocess
 import threading
 import time
 import urllib.error
 import urllib.request
 from collections import defaultdict
 
+import google.auth
+import google.auth.transport.requests
 import numpy as np
 import rasterio
 from PIL import Image, ImageDraw
 from rasterio.warp import transform
 from rasterio.windows import Window
 
-ROOT = os.path.dirname(os.path.abspath(__file__)) + "/data/judge/"
+ROOT = os.environ.get("CHANGE_DISK", os.path.dirname(os.path.abspath(__file__)) + "/data") + "/judge/"
 os.makedirs(ROOT, exist_ok=True)
 os.environ.update(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="4", GDAL_HTTP_RETRY_DELAY="1", GDAL_HTTP_TIMEOUT="60")
 PC = "https://planetarycomputer.microsoft.com/api/"
@@ -48,9 +49,15 @@ def fetch(url, body=None, headers=None):
 def token(kind):
     with lock:
         if kind not in tokens or time.time() - tokens[kind][1] > 1500:
-            tokens[kind] = (fetch(PC + "sas/v1/token/sentinel-2-l2a")["token"] if kind == "sas" else subprocess.run(
-                ["gcloud", "auth", "application-default", "print-access-token"], capture_output=True, text=True, check=True).stdout.strip(), time.time())
+            tokens[kind] = fetch(PC + "sas/v1/token/sentinel-2-l2a")["token"] if kind == "sas" else google_token(), time.time()
         return tokens[kind][0]
+
+
+def google_token():
+    """From "gcloud auth application-default login" on a laptop, and from the service's own identity on Cloud Run."""
+    who, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+    who.refresh(google.auth.transport.requests.Request())
+    return who.token
 
 
 def window(href, lon, lat, size, band):

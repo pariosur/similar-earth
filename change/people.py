@@ -24,12 +24,19 @@ def today():
     return time.strftime("%Y-%m-%d", time.gmtime())
 
 
+def address(request):
+    """On Cloud Run, Google adds the real address at the end of this header. Anything before it was sent by the visitor and can be made up."""
+    if "K_SERVICE" in os.environ:
+        return request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+    return request.client.host
+
+
 def who(request):
     """The person behind the cookie, or a new visitor that is not saved yet."""
     token = request.cookies.get(COOKIE, "")
     s = load("_session-" + digest(token)) if token else None
     p = load("_person-" + s["person"]) if s and s["until"] > time.time() else None
-    return dict(p or dict(id="v" + secrets.token_hex(12), email="", name="", searches={}), known=bool(p), address=request.client.host)
+    return dict(p or dict(id="v" + secrets.token_hex(12), email="", name="", searches={}), known=bool(p), address=address(request))
 
 
 def session(person, request, response):
@@ -74,11 +81,11 @@ def stop(p):
     return dict(status="signin", message=f"Your free search is used. Sign in to run this one. You get {DAILY} new searches a day.", options=[])
 
 
-def google(credential):
+def google(credential, audience=CLIENT):
     """What Google says about the person. Fails if the credential is not from Google, is too old, or was made for another site."""
     from google.auth.transport import requests
     from google.oauth2 import id_token
-    return id_token.verify_oauth2_token(credential, requests.Request(), CLIENT)
+    return id_token.verify_oauth2_token(credential, requests.Request(), audience)
 
 
 def sign_in(credential, visitor, request, response):

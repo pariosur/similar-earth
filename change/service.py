@@ -34,6 +34,7 @@ from contextlib import asynccontextmanager
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import search as S  # first, so that search is the one in this folder
@@ -53,12 +54,13 @@ TRIES = 2  # a search that breaks is run once more by itself
 LEFT = 120, 70, 45, 20  # seconds: a whole search, and at least this much left in each step. From about ten runs
 DATED = 2019  # the first pictures are from the summer of 2018, so "since 2019" needs no date check
 EACH = 3  # places from one country when the area is big, or a worldwide search shows only India
-HOME = ["newly-flooded-reservoir-behind-a-dam-tr", "gold-mine-pe", "new-residential-neighborhood-built-on-desert-sand-eg", "solar-farm-world",
-        "cleared-field-or-pasture-that-was-dense-rainforest-in-2018-amazon", "greenhouse-ma", "large-logistics-warehouse-pl",
-        "solar-farm-andalusia-es-since-2023",
+HOME = ["cleared-field-or-pasture-that-was-dense-rainforest-in-2018-amazon", "barren-or-shrubby-burn-scar-that-was-dense-forest-in-2018-california-us",
+        "newly-flooded-reservoir-behind-a-dam-tr", "gold-mine-pe", "new-residential-neighborhood-built-on-desert-sand-eg", "solar-farm-world",
+        "greenhouse-ma", "large-logistics-warehouse-pl",
         "like-finney-county-kansas-6a831213", "glaciers", "like-glen-coe-scottish-highlands-5f770373", "volcanic-terrain",
         "like-chianti-hills-near-greve-tuscany-ae9da89b", "sugarcane", "like-deadvlei-surrounding-dunes-1fef147e", "avocado"]
 # The home page, in this order. Picked by eye. The other featured maps still open from old links, but their pins are often beside the thing they name.
+COVERS = {HOME[0]: "134171725922999"}  # the place shown on the home page, when the first one is not the clearest
 FLAGS = 2  # different visitors before a place is hidden
 judge.MAX_DOLLARS = float("inf")  # that cap is per process. Here a search makes at most 120 checks and the day has a limit
 POOL, BATCH, SLOW = 36, 12, 25  # "looks like": places to compare with the example at most, at once, and seconds to wait for them
@@ -219,7 +221,17 @@ def compare(name):
             save(name, d)
 
 
+QUEUE = os.environ.get("CHANGE_QUEUE", "")  # projects/P/locations/L/queues/Q
+URL, ROBOT = os.environ.get("CHANGE_URL", ""), os.environ.get("CHANGE_ROBOT", "")  # this service's address, and the account the queue calls it with
+
+
 def start(name):
+    """On Cloud Run a search must run inside a request, or it is slowed to a stop. So Cloud Tasks makes that request, and makes it again if we go down."""
+    if QUEUE:
+        return judge.fetch(f"https://cloudtasks.googleapis.com/v2/{QUEUE}/tasks",
+                           {"task": {"dispatchDeadline": "1800s", "httpRequest": {"url": f"{URL}/run/{name}", "httpMethod": "POST",
+                                                                                 "oidcToken": {"serviceAccountEmail": ROBOT, "audience": URL}}}},
+                           {"Authorization": "Bearer " + judge.token("gcp")})
     if load(name).get("mode") == "looks":
         return quick.submit(compare, name)
     return jobs.submit(work, name)
@@ -228,12 +240,26 @@ def start(name):
 @asynccontextmanager
 async def begin(_):
     for d in everything():  # searches cut off by a restart
-        if d["status"] == "running":
+        if d["status"] == "running" and not QUEUE:
             start(d["id"])
     yield
 
 
 app = FastAPI(title="Similar Earth change search", lifespan=begin)
+
+
+@app.post("/run/{name}")
+def run(name: str, request: Request):
+    """Only for Cloud Tasks. Stays open until the search is done."""
+    try:
+        g = people.google(request.headers.get("authorization", "").removeprefix("Bearer "), URL)
+        assert URL and ROBOT and g["email"] == ROBOT and g["email_verified"]
+    except Exception:
+        raise HTTPException(403, "Not for you.")
+    d = find(name)
+    if d["status"] == "running":  # the queue may send the same one twice
+        (compare if d.get("mode") == "looks" else work)(name)
+    return dict(ok=True)
 
 
 class Ask(BaseModel):
@@ -420,7 +446,7 @@ def find(name):
 
 def tile(d):
     return dict(id=d["id"], mode=d.get("mode", "changed"), status=d["status"], title=d["title"], since=d["since"], places=len(fresh(d)),
-                cover=d["places"][0]["place"] if d["places"] else "", home=HOME.index(d["id"]) if d["id"] in HOME else None, updated=d["updated"])
+                cover=COVERS.get(d["id"], d["places"][0]["place"]) if d["places"] else "", home=HOME.index(d["id"]) if d["id"] in HOME else None, updated=d["updated"])
 
 
 class SignIn(BaseModel):
@@ -526,3 +552,7 @@ def flag(name: str, f: Flag, request: Request):
         d["flags"][f.place] = sorted({*d["flags"].get(f.place, []), who})
         save(name, d)
     return dict(ok=True)
+
+
+if os.path.isdir(PAGE := os.environ.get("CHANGE_PAGE", "")):  # the built page, when the service also serves it. Last, so it hides nothing above
+    app.mount("/", StaticFiles(directory=PAGE, html=True))

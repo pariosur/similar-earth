@@ -1,30 +1,49 @@
-"""Everything the service remembers, one JSON file each. Names that start with _ are not searches and are never shown to visitors."""
+"""Everything the service remembers, one JSON file each. Names that start with _ are not searches and are never shown to visitors.
+
+On Cloud Run the folder is a Cloud Storage bucket, set with CHANGE_DISK. Reading a file there takes a while, so what was read is kept in memory.
+ponytail: that is only right with one copy of the service. More than one needs Firestore."""
 import json
 import os
 import threading
 
-SAVED = os.environ.get("CHANGE_SAVED", os.path.dirname(os.path.abspath(__file__)) + "/data/searches")
+DISK = os.environ.get("CHANGE_DISK", "")
+SAVED = os.environ.get("CHANGE_SAVED", (DISK or os.path.dirname(os.path.abspath(__file__)) + "/data") + "/searches")
+kept = {}
 lock = threading.RLock()
 os.makedirs(SAVED, exist_ok=True)
 
 
 def load(name):
-    try:
-        with open(f"{SAVED}/{name}.json") as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return None
+    text = kept.get(name)
+    if text is None:
+        try:
+            with open(f"{SAVED}/{name}.json") as f:
+                text = f.read()
+        except FileNotFoundError:
+            return None
+        keep(name, text)
+    return json.loads(text)
+
+
+def keep(name, text):
+    if DISK and '"status": "running"' not in text:  # while a new version goes online, the old one may still be finishing a search
+        kept[name] = text
+    else:
+        kept.pop(name, None)
 
 
 def save(name, doc):
     with lock:
+        text = json.dumps(doc, ensure_ascii=False)
         with open(f"{SAVED}/{name}.json.part", "w") as f:
-            json.dump(doc, f, ensure_ascii=False)
+            f.write(text)
         os.replace(f"{SAVED}/{name}.json.part", f"{SAVED}/{name}.json")
+        keep(name, text)
 
 
 def drop(name):
     with lock:
+        kept.pop(name, None)
         if os.path.exists(f"{SAVED}/{name}.json"):
             os.remove(f"{SAVED}/{name}.json")
 

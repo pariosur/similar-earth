@@ -108,4 +108,28 @@ phone.cookie = gone
 assert phone.me()["email"] == ""
 ana(V.sign_out, forget=True)
 assert not any(f.startswith("_person-g") for f in os.listdir(V.SAVED)) and V.load(a), "the account is gone, the public search stays"
+
+P.google, V.URL, V.ROBOT = lambda c, audience: dict(email=c, email_verified=True), "https://us", "robot"
+runs = []
+V.work = runs.append
+call = lambda token: V.run(b, SimpleNamespace(headers={"authorization": f"Bearer {token}"}))
+b = Browser("7").new()["id"]
+assert refused(lambda: call("ana@example.com"), 403) and not runs, "only the queue may start work this way"
+call("robot")
+end(b)
+call("robot")
+assert runs == [b], "sent twice, done once"
+V.ROBOT = ""
+assert refused(lambda: call(""), 403), "closed while it is not set up"
+
+os.environ["K_SERVICE"] = "x"
+assert P.address(SimpleNamespace(headers={"x-forwarded-for": "1.1.1.1, 2.2.2.2"})) == "2.2.2.2", "a made-up address in front does not count"
+V.people.load.__globals__["DISK"] = "x"
+V.save("kept", dict(status="done"))
+os.remove(f"{V.SAVED}/kept.json")
+V.load("kept")["status"] = "changed"
+assert V.load("kept") == dict(status="done"), "kept in memory, and nobody can change it by accident"
+V.save("kept", dict(status="running"))
+os.remove(f"{V.SAVED}/kept.json")
+assert V.load("kept") is None, "a running search is read again every time"
 print("all good")
