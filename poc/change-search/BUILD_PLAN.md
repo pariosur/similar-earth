@@ -642,7 +642,15 @@ Check before building: how assistants currently sign in to remote MCP connectors
 
 1. Update the README and the repo, so people can see how it works and run it.
 2. Write a public tutorial on searching satellite data with BigQuery. Use mines as the example, and show the connector.
-3. Turn off the current server, once the page, database and Plausible have a new home.
+3. Turn off the old server, about two weeks after similar.earth points to Google. Save its data and the visit numbers first.
+
+## Leaving the old server
+
+Decided on December 29, 2026. The new app launches straight on Google, and the old server is not part of it.
+
+- **The domain.** Firebase Hosting stands in front of the pages (`change/hosting.py`). It lets only a cookie named `__session` through, and stops a request after 60 seconds.
+- **Old maps.** The 14 old public maps are saved searches in the new app, and their old links open them.
+- **Counting visits.** Plausible stays behind. Cloudflare Web Analytics is the free replacement I suggested. Not decided yet.
 
 ## Not in the first version
 
@@ -650,7 +658,6 @@ Check before building: how assistants currently sign in to remote MCP connectors
 - Comments and alerts.
 - Google's population data.
 - Other satellite models, such as OlmoEarth, and a detector trained on many labelled mines. Pablo dropped both.
-- Turning off the current server. After launch nothing needs its large memory, but the page, the old map links, the database and Plausible still live there. This is the next project, and it could save most of the $25 a month.
 
 ## Order of work
 
