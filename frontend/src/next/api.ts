@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { LANG, say } from './say'
 
 export interface Place {
   place: string
@@ -59,18 +60,27 @@ export interface Reply {
   lon?: number
 }
 
+/** The service speaks English. Its own sentences, wherever they are in an answer, become the language of the page. */
+const OURS = ['title', 'note', 'message', 'name']
+function heard<T>(x: T, key = ''): T {
+  if (typeof x === 'string') return (OURS.includes(key) ? say(x) : x) as T
+  if (Array.isArray(x)) return x.map((y) => (key === 'options' && typeof y === 'string' ? say(y) : heard(y))) as T
+  if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, heard(v, k)])) as T
+  return x
+}
+
 async function call<T>(path: string, body?: object, method = 'POST'): Promise<T> {
   const r = await fetch(path, body && {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   }).catch(() => null)
-  if (r?.ok) return r.json()
+  if (r?.ok) return r.json().then(heard)
   const detail = r && (await r.json().catch(() => null))?.detail
-  throw new Error(typeof detail === 'string' ? detail : 'Something went wrong. Please try again.')
+  throw new Error(say(typeof detail === 'string' ? detail : 'Something went wrong. Please try again.'))
 }
 
-export const ask = (q: { question?: string; lat?: number; lon?: number; changed?: boolean; looks?: boolean; of?: string; since?: number; sure?: boolean; go?: string; spot?: number; agree?: boolean; leave_out?: string[] }) => call<Search | Reply>('/changes', { ...q, session: visit() })
+export const ask = (q: { question?: string; lat?: number; lon?: number; changed?: boolean; looks?: boolean; of?: string; since?: number; sure?: boolean; go?: string; spot?: number; agree?: boolean; leave_out?: string[] }) => call<Search | Reply>('/changes', { ...q, session: visit(), language: LANG })
 /** A random name for this visit, gone when the tab closes, so what somebody asks one after the other stays together. */
 function visit() {
   const fresh = crypto.randomUUID().replaceAll('-', '')

@@ -187,7 +187,7 @@ what: the new thing as a singular phrase with "a" or "an", such as "a solar farm
 title: the same as a short plural title, such as "New solar farms" or "Forest cleared for fields". Empty if clear is "no"."""
 
 
-def whats_new(lat, lon):
+def whats_new(lat, lon, language="en"):
     """What changed at a point on the map. It looks at the square that changed most within 600 m, because a pin is never exact.
     Returns None if nothing clearly did."""
     found = changed([dict(name="", lat=lat, lon=lon, source="", year=None, rank=0, half=(600, 600))])
@@ -201,7 +201,7 @@ def whats_new(lat, lon):
         return out.getvalue()
     with ThreadPoolExecutor(2) as ex:
         pics = list(ex.map(near, (BEFORE, AFTER)))
-    r = compare(CHANGED.format(a=BEFORE, b=AFTER), obj(before=STR, after=STR, clear={"type": "STRING", "enum": ["yes", "no"]}, what=STR, title=STR), pics)
+    r = compare(CHANGED.format(a=BEFORE, b=AFTER) + f"\nWrite what and title in the language with the code {language}." * (language != "en"), obj(before=STR, after=STR, clear={"type": "STRING", "enum": ["yes", "no"]}, what=STR, title=STR), pics)
     return dict(lat=p["lat"], lon=p["lon"], what=r["what"], title=r["title"]) if r["clear"] == "yes" and r["title"] else None
 
 
