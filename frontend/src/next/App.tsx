@@ -955,7 +955,7 @@ const TOOLS: [string, ReactNode[], string?][] = [
   ['opencode', [], `opencode mcp add similar-earth --url ${MCP}`],
   ['Goose', [], `goose session --with-streamable-http-extension "${MCP}"`],
   ['VS Code', [<>Run <b>MCP: Add Server</b> from the Command Palette.</>, <>Choose <b>HTTP</b> and paste the address.</>]],
-  ['Cursor', [<>Add this to <code>~/.cursor/mcp.json</code>:</>], JSON_FILE],
+  ['Grok Build (Cursor)', [<>Add this to <code>~/.cursor/mcp.json</code>:</>], JSON_FILE],
 ]
 
 const Apps = ({ list, open }: { list: typeof CHATS; open?: string }) => (
