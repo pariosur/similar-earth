@@ -33,4 +33,5 @@ async def main():
             assert r.is_error and why in str(r.content), (name, a, r)
 
 asyncio.run(main())
+assert V.opened_in_a_browser().status_code == 405, "assistants try a GET too, and must hear that there is nothing to listen to"
 print("all good")

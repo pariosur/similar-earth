@@ -604,5 +604,12 @@ def flag(name: str, f: Flag, request: Request):
 mcp, routes = connector.connect(saved, one, picture)
 app.router.routes.extend(routes)
 
+
+@app.get("/mcp")
+def opened_in_a_browser():
+    return Response(f"This address is for Claude and other AI assistants, not for a browser.\n\nIn Claude, add a custom connector and paste {connector.SITE}/mcp\n",
+                    405, {"Allow": "POST"}, "text/plain")
+
+
 if PAGE:  # the built page, when the service also serves it. Last, so it hides nothing above
     app.mount("/", StaticFiles(directory=PAGE, html=True))
