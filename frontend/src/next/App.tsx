@@ -88,7 +88,7 @@ const Mine = () => {
   return (
     <span className="flex items-center">
     <Link to="?connect=1" className="hidden h-11 flex-none items-center rounded-full px-3 text-[15px] font-semibold hover:bg-fg/10 md:flex">
-      Use in your chatbot
+      MCP
     </Link>
     <Theme />
     <Link to="?mine=1" className="flex h-11 flex-none items-center rounded-full px-3 text-[15px] font-semibold hover:bg-fg/10">
@@ -103,7 +103,7 @@ const Credits = () => (
     Built on AlphaEarth satellite embeddings by Google and Google DeepMind. Pictures: Copernicus Sentinel-2. Example places: ©{' '}
     <a className="underline" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Place names: GeoNames. Temperatures:
     Copernicus Climate Change Service, averages for 1991 to 2020.{' '}
-    <Link to="?connect=1" className="underline">Use in your chatbot</Link> · <Link to="?privacy=1" className="underline">Privacy</Link>
+    <Link to="?connect=1" className="underline">MCP</Link> · <Link to="?privacy=1" className="underline">Privacy</Link>
   </footer>
 )
 
@@ -977,11 +977,11 @@ const Apps = ({ list, open }: { list: typeof CHATS; open?: string }) => (
 
 /** How to use the searches from Claude and other assistants. The other side is change/connector.py. */
 const Connect = () => (
-  <Simple title="Use Similar Earth in your chatbot">
+  <Simple title="Similar Earth MCP">
     <div className="mt-3 flex max-w-[680px] flex-col gap-9 text-[15px] leading-relaxed">
       <section>
         <p className="text-soft">
-          Ask your assistant about places that changed. It answers with places from our saved searches, their pictures before and after, and links. It is made for any app that supports MCP connectors. Free, and no account needed here.
+          Use our saved searches inside Claude, ChatGPT and other apps. Ask about places that changed, and get the places, their pictures before and after, and links. Free, and no account needed here.
         </p>
         <h2 className="mt-7 text-lg font-bold">The address</h2>
         <Copy text={MCP} />
