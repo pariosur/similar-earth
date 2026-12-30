@@ -54,7 +54,7 @@ URL=https://$NAME-$number.$R.run.app WORKER=https://$NAME-worker-$number.$R.run.
 put() { # name, then options. Both parts are the same package, with the same disk. They must see each other's files at once, so nothing about them is remembered
   gcloud run deploy "$1" --image=$IMAGE --region=$R --service-account=$ROBOT --allow-unauthenticated --cpu-boost \
     --add-volume=name=disk,type=cloud-storage,bucket=${BUCKET#gs://},mount-options="uid=1000;gid=1000;metadata-cache-ttl-secs=0" --add-volume-mount=volume=disk,mount-path=/disk \
-    --set-env-vars="CHANGE_URL=$WORKER,CHANGE_QUEUE=$QUEUE,CHANGE_ROBOT=$ROBOT" "${@:2}"
+    --set-env-vars="CHANGE_URL=$WORKER,CHANGE_QUEUE=$QUEUE,CHANGE_ROBOT=$ROBOT,CHANGE_PROXY=$(dig +short similar.earth | tail -1)" "${@:2}"
 }
 # searches: one copy for each search, and none when nobody searches. Only reachable from inside the project, so only by the queue
 put $NAME-worker --ingress=internal --min-instances=0 --max-instances=4 --concurrency=1 --cpu=2 --memory=4Gi --timeout=1800

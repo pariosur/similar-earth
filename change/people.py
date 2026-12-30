@@ -13,6 +13,7 @@ CLIENT = os.environ.get("CHANGE_GOOGLE_CLIENT", "850854650458-sbmhfs6o3r8c0tn9n1
 FREE = int(os.environ.get("CHANGE_FREE", 1))  # new searches without an account, ever
 DAILY = int(os.environ.get("CHANGE_DAILY", 3))  # new searches a day with one
 ASKS = int(os.environ.get("CHANGE_ASKS", 40))  # questions a day from one person or address, also the free ones. Each costs us up to a few cents
+PROXY = os.environ.get("CHANGE_PROXY", "")  # address of our own server when similar.earth passes visitors on from there. It adds their address before its own
 COOKIE, KEEP = "similar", 90 * 86400  # seconds until they have to sign in again
 seen = {}  # ponytail: searches and questions today by network address, in memory. Old days go when it restarts. Move to Firestore if Cloud Run runs more than one copy
 
@@ -28,7 +29,8 @@ def today():
 def address(request):
     """On Cloud Run, Google adds the real address at the end of this header. Anything before it was sent by the visitor and can be made up."""
     if "K_SERVICE" in os.environ:
-        return request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+        seen = [x.strip() for x in request.headers.get("x-forwarded-for", "").split(",")]
+        return seen[-2] if len(seen) > 1 and seen[-1] == PROXY else seen[-1]
     return request.client.host
 
 

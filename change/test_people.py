@@ -129,6 +129,9 @@ assert refused(lambda: call(""), 403), "closed while it is not set up"
 
 os.environ["K_SERVICE"] = "x"
 assert P.address(SimpleNamespace(headers={"x-forwarded-for": "1.1.1.1, 2.2.2.2"})) == "2.2.2.2", "a made-up address in front does not count"
+P.PROXY = "9.9.9.9"
+assert P.address(SimpleNamespace(headers={"x-forwarded-for": "1.1.1.1, 2.2.2.2, 9.9.9.9"})) == "2.2.2.2", "through our own server"
+assert P.address(SimpleNamespace(headers={"x-forwarded-for": "1.1.1.1, 9.9.9.9, 2.2.2.2"})) == "2.2.2.2", "nobody can pretend to come through it"
 V.people.load.__globals__["DISK"] = "x"
 V.save("kept", dict(status="done"))
 os.remove(f"{V.SAVED}/kept.json")

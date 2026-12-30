@@ -201,29 +201,17 @@ function Answer({ error, reply, pick, start }: { error: string; reply: Reply | n
   )
 }
 
-/** A saved search. A change shows 2018 on the left half of the picture and 2025 on the right. */
+/** A saved search. A change has the same slider as its results. */
 const STATE = { running: 'Still running', done: 'Nothing to show', none: 'Found nothing', failed: 'Something went wrong' }
 
+const HALF: Line = { x: 50 }
+
 function Tile({ x }: { x: Saved }) {
+  const shape = 'aspect-[4/3]!'
   return (
     <Link to={at(x.id)} className="group flex flex-col">
-      <span className="relative block overflow-hidden rounded-xl">
-        {x.cover ? (
-          <Picture src={picture(x.id, x.cover, LAST)} alt="" className="aspect-[4/3]!" />
-        ) : (
-          <span className="flex aspect-[4/3] items-center justify-center bg-card p-3 text-center text-sm text-soft">{STATE[x.status]}</span>
-        )}
-        {x.cover && x.mode === 'changed' && (
-          <>
-            <span className="absolute inset-0 [clip-path:inset(0_50%_0_0)]">
-              <Picture src={picture(x.id, x.cover, first(x))} alt="" className="aspect-[4/3]!" />
-            </span>
-            <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-white" />
-            <span className="year bottom-2 left-2">{first(x)}</span>
-            <span className="year right-2 bottom-2">{LAST}</span>
-          </>
-        )}
-      </span>
+      {!x.cover && <span className="flex aspect-[4/3] items-center justify-center rounded-xl bg-card p-3 text-center text-sm text-soft">{STATE[x.status]}</span>}
+      {x.cover && (x.mode === 'changed' ? <Compare d={x} p={{ place: x.cover, name: '' }} line={HALF} shape={shape} /> : <Picture src={picture(x.id, x.cover, LAST)} alt="" className={`rounded-xl ${shape}`} />)}
       <span className="mt-2 text-sm leading-snug font-semibold group-hover:underline md:text-[15px]">{x.title}</span>
     </Link>
   )
@@ -405,12 +393,11 @@ function YearSwitch({ line, set, from, year = LAST }: { line: Line; set: (l: Lin
   )
 }
 
-/** 2018 left of the line, a later year right of it. The line follows the mouse, or a finger moving sideways. */
-function Compare({ d, p, line, year = LAST, stay = false }: { d: Search; p: Place; line: Line; year?: number; stay?: boolean }) {
+/** 2018 left of the line, a later year right of it. When it stays open it is shorter, so the buttons under it are on the screen. The line follows the mouse, or a finger moving sideways. */
+function Compare({ d, p, line, year = LAST, stay = false, shape = stay ? 'md:aspect-[4/3]!' : '' }: { d: Search | Saved; p: Pick<Place, 'place' | 'name'>; line: Line; year?: number; stay?: boolean; shape?: string }) {
   const [moved, setMoved] = useState<{ x: number; line: Line } | null>(null)
   const down = useRef<number | null>(null)
   const dragged = useRef(false)
-  const shape = stay ? 'md:aspect-[4/3]!' : '' // shorter, so the buttons under it are on the screen
   const x = moved?.line === line ? moved.x : line.x
   const move = (e: PointerEvent<HTMLElement>) => {
     if (e.pointerType !== 'mouse' && down.current === null) return
@@ -438,9 +425,9 @@ function Compare({ d, p, line, year = LAST, stay = false }: { d: Search; p: Plac
         e.stopPropagation()
       }}
     >
-      <Picture src={picture(d.id, p.place, year)} alt={`${p.name} in ${year}`} className={shape} />
+      <Picture src={picture(d.id, p.place, year)} alt={p.name && `${p.name} in ${year}`} className={shape} />
       <span className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }}>
-        <Picture src={picture(d.id, p.place, first(d))} alt={`The same place in ${first(d)}`} className={shape} />
+        <Picture src={picture(d.id, p.place, first(d))} alt={p.name && `The same place in ${first(d)}`} className={shape} />
       </span>
       {x > 0 && x < 100 && <span className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_4px_#000]" style={{ left: `${x}%` }} />}
       {x > 25 && <span className="year bottom-2 left-2">{first(d)}</span>}
@@ -882,11 +869,12 @@ function MySearches() {
 }
 
 const RULES = [
-  ['What everybody can see', 'Every search has a public page with a title written by AI, the places found and the pictures. It never says who asked, and we do not keep your exact words.'],
+  ['What everybody can see', 'Every search has a public page with a title written by AI, the places found and the pictures. It never says who asked, and it does not show your exact words.'],
   ['What we send to others', 'Your question goes to Google Gemini, which works out what to look for. The search runs on Google Cloud. If you open a map, your browser loads it from Esri, and the lettering of this site comes from Google Fonts.'],
   ['If you sign in', 'We keep the account number Google gives us, your name, your email and the list of your searches. We do not get your password. We do not send you email, and we do not sell or share any of this.'],
-  ['Cookies', 'One cookie, set when you start your first new search or sign in. It keeps you signed in for up to 90 days and counts your searches. No ads and no tracking.'],
-  ['Your network address', 'Used for one day to limit how many new searches come from the same place without an account. If you report a wrong place, we keep a scrambled code made from it, so one person cannot report twice.'],
+  ['Cookies', 'One cookie, set when you start your first new search or sign in. It keeps you signed in for up to 90 days and counts your searches. No ads.'],
+  ['Counting visits', 'We count visits with Plausible, on our own server. It uses no cookies and does not follow you to other sites. Our servers also keep a log of the pages opened and the network address, for up to 30 days, to fix problems.'],
+  ['Limits', 'Your network address is used for one day to limit how many new searches come from the same place without an account. If you report a wrong place, we keep a scrambled code made from it, so one person cannot report twice.'],
   ['Deleting', 'Open My searches and press Delete my account. Your name, email and list are removed at once. The searches stay public, because nothing in them says who asked.'],
 ]
 
