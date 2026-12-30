@@ -29,6 +29,7 @@ PROJECT, MODEL = "tierra-ai", os.environ.get("JUDGE_MODEL", "gemini-3.8-flash")
 # The first is the price from January 1, 2027, double the one before, so the daily limit never counts too little
 PRICE = {"gemini-3.8-flash": (1.5e-6, 7.5e-6), "gemini-3.1-flash-lite": (0.25e-6, 1.5e-6), "gemini-3.5-flash-lite": (0.30e-6, 2.5e-6)}[MODEL]
 MAX_DOLLARS = 2.5  # per process
+LIGHT = {"thinkingConfig": {"thinkingLevel": "LOW"}, "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"}
 WIDE = 256  # pixels of 10 m on one side of a picture
 lock, tokens = threading.Lock(), {}
 places, bill = defaultdict(threading.Lock), [0.0]
@@ -129,15 +130,16 @@ def spent():
     return sum(json.load(open(ROOT + f))["cost"] for f in os.listdir(ROOT) if f.startswith("answer_") and f.endswith(".json"))
 
 
-def judge(lon, lat, what, a=2018, b=2024, ask=ASK, tag="", schema=SCHEMA, near=False):
-    """near shows the middle 1.3 km instead of 2.5 km."""
+def judge(lon, lat, what, a=2018, b=2024, ask=ASK, tag="", schema=SCHEMA, near=False, light=False):
+    """near shows the middle 1.3 km instead of 2.5 km. light thinks less and sends smaller pictures, for half the price. It was as good
+    for the main check, see cheaper_check.py. The other questions were not tested with it."""
     with lock:
         place = places[f"{lon:.4f}_{lat:.4f}"]
     with place:  # two searches can ask about the same place at once
-        return _judge(lon, lat, what, a, b, ask, tag, schema, near)
+        return _judge(lon, lat, what, a, b, ask, tag, schema, near, light)
 
 
-def _judge(lon, lat, what, a, b, ask, tag, schema, near):
+def _judge(lon, lat, what, a, b, ask, tag, schema, near, light):
     if (a, b) != (2018, 2024) or ask != ASK:  # the first answers were saved without their years
         tag = f"{tag}{a}-{b}_"
     short = what.replace(" ", "-") if re.fullmatch(r"[ -.0-~]{1,100}", what) else hashlib.md5(what.encode()).hexdigest()  # no slash, and not too long for a file name
@@ -155,7 +157,8 @@ def _judge(lon, lat, what, a, b, ask, tag, schema, near):
     t = time.time()
     r = fetch(f"https://aiplatform.googleapis.com/v1/projects/{PROJECT}/locations/global/publishers/google/models/{MODEL}:generateContent",
               {"contents": [{"role": "user", "parts": parts + [{"text": ask.format(a=a, b=b, what=what)}]}],
-               "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "temperature": 0}},
+               "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "temperature": 0,
+                                    **(LIGHT if light else {})}},
               {"Authorization": "Bearer " + token("gcp"), "x-goog-user-project": PROJECT})
     u = r["usageMetadata"]
     out = json.loads(r["candidates"][0]["content"]["parts"][-1]["text"])

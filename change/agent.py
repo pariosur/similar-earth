@@ -62,7 +62,7 @@ def check(lon, lat, what, lookalikes, near=True):
     schema = obj(before=STR, after=STR, kind={"type": "STRING", "enum": names})
     ask = NAME.format(wide=1.3 if near else 2.5)
     tag = hashlib.md5(json.dumps([ask, names]).encode()).hexdigest()[:8]
-    r = judge(lon, lat, what, BEFORE, AFTER, ask, f"name{tag}_", schema, near)
+    r = judge(lon, lat, what, BEFORE, AFTER, ask, f"name{tag}_", schema, near, light=True)
     return dict(r, change=r["after"], answer={what: "yes", "too unclear": "unsure"}.get(r["kind"], "no"))
 
 

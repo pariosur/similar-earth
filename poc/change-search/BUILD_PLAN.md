@@ -94,6 +94,8 @@ The Spain scores look low because the solar map misses real farms. Both Lite mod
 
 Decision 2 as a first filter before Flash passes too, but at a limit that is safe it only throws out 13% of the places, so it saves little. The date check and the "looks like" comparison were not tested.
 
+The main check uses less thinking and smaller pictures since then. One real search, new data centers in Virginia: 8 places, 200 seconds, $0.52 at January prices. 89 picture checks cost $0.31 and BigQuery $0.20. The old setup accepted 7 of the 8 places too. Three of the 8 are in Maryland, because a region is searched as a rectangle.
+
 ### Can a search start from a later year, such as "since 2021"?
 
 Yes, as an approximate filter. Pablo accepted the 70% result of the picture check for the first version, although it missed the mark. Two ways were tried, both graded against the years in the maps, with a mark of 80% set first.
