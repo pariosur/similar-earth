@@ -31,7 +31,7 @@ if [ "${1:-}" = data ]; then data; exit; fi
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com cloudtasks.googleapis.com iam.googleapis.com
 have gcloud storage buckets describe $BUCKET || gcloud storage buckets create $BUCKET --location=$R --uniform-bucket-level-access --public-access-prevention
 have gcloud artifacts repositories describe similar-earth --location=$R || gcloud artifacts repositories create similar-earth --location=$R --repository-format=docker
-have gcloud tasks queues describe searches --location=$R || gcloud tasks queues create searches --location=$R --max-concurrent-dispatches=3 --max-attempts=4 --min-backoff=10s
+have gcloud tasks queues describe searches --location=$R || gcloud tasks queues create searches --location=$R --max-concurrent-dispatches=2 --max-attempts=4 --min-backoff=10s
 
 # the account the service runs as. It can use Gemini, read our tables, and use the bucket and the queue. Nothing else
 have gcloud iam service-accounts describe $ROBOT || { gcloud iam service-accounts create $NAME --display-name="Similar Earth search"; sleep 10; }
@@ -48,10 +48,10 @@ gcloud auth configure-docker $R-docker.pkg.dev --quiet
 docker build --platform linux/amd64 -f change/Dockerfile -t $IMAGE .
 docker push $IMAGE
 
-# one copy at most, because the limits count on it, and none when nobody is there
+# exactly one copy, always on, so nobody waits for it to start. Never more, because the limits count on it
 URL=https://$NAME-$(gcloud projects describe $P --format='value(projectNumber)').$R.run.app
 gcloud run deploy $NAME --image=$IMAGE --region=$R --service-account=$ROBOT --allow-unauthenticated \
-  --min-instances=0 --max-instances=1 --concurrency=80 --cpu=2 --memory=2Gi --timeout=1800 --cpu-boost \
+  --min-instances=1 --max-instances=1 --concurrency=80 --cpu=1 --memory=2Gi --timeout=1800 --cpu-boost \
   --add-volume=name=disk,type=cloud-storage,bucket=${BUCKET#gs://},mount-options="uid=1000;gid=1000" --add-volume-mount=volume=disk,mount-path=/disk \
   --set-env-vars="CHANGE_URL=$URL,CHANGE_QUEUE=$QUEUE,CHANGE_ROBOT=$ROBOT"
 echo "Online at $URL. Add that address to the JavaScript origins of the Google client, or sign in will not work there."

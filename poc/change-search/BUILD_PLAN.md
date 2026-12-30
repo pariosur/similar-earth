@@ -14,7 +14,7 @@ Question
   → 20 checked places, saved for the next person
 ```
 
-The new design replaces today's page. One box takes any question, and the agent decides if it is about places that **look like** something or places that **changed like** something. Results are a grid of pictures. The heatmaps, the tabs and "Create" go away. Mockup, private to Pablo: [phone](https://claude.ai/artifact/TZdvczcZmk9A3gCRwGk9Lr#play-Main), [desktop](https://claude.ai/artifact/TZdvczcZmk9A3gCRwGk9Lr#play-DeskAsk).
+The new design replaces today's page. One box takes any question, and the agent decides if it is about places that **look like** something or places that **changed like** something. Results are a grid of pictures. The heatmaps, the tabs and "Create" go away.
 
 The app covers the whole world at launch. South America is loaded first, only as a check on accuracy before paying the time and money to load the rest. The build has six phases up to launch, and a seventh right after it that opens the search to other developers and AI assistants. Phases 1 and 2 test the parts that are still unproven, and each has a pass mark. If one fails, stop and talk to Pablo before building further.
 
@@ -584,7 +584,9 @@ New searches cost money, so limits come before launch:
 **Ready on December 29, 2026, not run yet:** `change/deploy.sh` makes everything and sends the app. `change/Dockerfile` is the package: it was built and tested on a laptop, with one real "looks like" search, using 394 MB of memory.
 
 - Cloud Tasks starts each search as a request to `/run/ID`, because Cloud Run stops work that is not part of a request. It calls again if the service goes down. Only the queue's own account may use that address.
-- At most one copy runs. The limits, the locks and what is kept in memory count on that.
+- Exactly one copy runs, always on, with 1 processor and 2 GB. Pablo decided this on December 29, 2026: nobody should wait for the app to start. The limits, the locks and what is kept in memory count on there being only one.
+- Two change searches at once used 1.3 GB on a laptop, after limiting how many satellite files are open. The queue runs two at a time.
+- One person or address can ask 40 questions a day (`CHANGE_ASKS`), so nobody can use up the $5 for everyone.
 - The hidden address serves the page too. The new page moves to similar.earth later.
 - Check on the hidden address: a full change search, its memory, and a new version going online while a search runs. None of these can be tried on a laptop.
 - Cloud Run keeps request logs with network addresses for 30 days unless told otherwise. Turn that off or correct the privacy page.
