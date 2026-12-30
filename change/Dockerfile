@@ -13,6 +13,7 @@ COPY change/requirements.txt ./
 # Every library must match the hash we locked. The installers are not needed after this, so they leave
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt && pip uninstall -y -q setuptools wheel pip
 COPY change/*.py change/
+COPY change/font/ change/font/
 COPY change/data/step.json change/data/countries.json change/data/looks.json change/data/
 COPY change/data/geonames/ change/data/geonames/
 COPY poc/change-search/judge.py poc/change-search/

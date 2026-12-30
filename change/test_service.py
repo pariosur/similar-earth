@@ -255,6 +255,20 @@ V.save("avocado", dict(next(x for x in V.everything() if x["status"] == "done"),
 assert V.old_map(next(V.uuid.UUID(k) for k, v in V.OLD.items() if v == "avocado"))["id"] == "avocado", "an old link opens the saved search"
 assert refused(lambda: V.old_map(V.uuid.uuid4()), 404)
 assert len(V.OLD) == 14
+# the title and picture of a shared link
+V.INDEX, title = open("frontend/new.html").read(), 'Mines "><script>alert(1)</script>'
+V.save("shared", dict(next(x for x in V.everything() if x["status"] == "done" and x["places"]), id="shared", title=title, since=2022))
+d = V.one("shared")
+first = d["places"][0]["place"]
+for asked, shown in (("", first), (d["places"][1]["place"], d["places"][1]["place"]), ("e0", "e0"), ('"><b>', first), ("999999", first)):
+    page = V.home("shared", asked).body.decode()
+    assert f'/changes/shared/{shown}/preview.jpg"' in page and "<script>alert" not in page and "<b>" not in page and page.count("og:image") == 4
+assert V.home().body.decode() == V.home("nope").body.decode() == V.home("../x").body.decode() == V.INDEX, "the usual page"
+asked = []
+V.jpeg = lambda lon, lat, year, box: asked.append(year) or open("frontend/public/preview.jpg", "rb").read()
+im = V.preview.Image.open(V.io.BytesIO(V.preview_picture("shared", first).body))
+assert im.size == (1200, 630) and sorted(asked) == [2021, 2025]
+assert refused(lambda: V.preview_picture("shared", "999999"), 404)
 # taking the site offline when it sends out too much
 G, did = V.guard, []
 state = dict(gb=(1, 2), releases=[dict(type="DEPLOY", version=dict(name="v9"))])

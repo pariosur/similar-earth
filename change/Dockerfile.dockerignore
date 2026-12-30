@@ -2,6 +2,7 @@
 *
 !change/*.py
 !change/requirements.txt
+!change/font
 !change/data/step.json
 !change/data/countries.json
 !change/data/looks.json
