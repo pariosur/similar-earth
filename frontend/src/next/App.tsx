@@ -1009,9 +1009,9 @@ const TOOLS: [string, ReactNode[], string?][] = [
   ['Codex', [], `codex mcp add similar-earth --url ${MCP} && codex mcp login similar-earth`],
   ['Gemini CLI', [<>Run this, then type <code>/mcp auth similar-earth</code> inside Gemini CLI to sign in.</>], `gemini mcp add --transport http similar-earth ${MCP}`],
   ['opencode', [], `opencode mcp add similar-earth --url ${MCP} && opencode mcp auth similar-earth`],
+  ['Grok Build (Cursor)', [<>Add this to <code>~/.cursor/mcp.json</code>, and sign in when it asks.</>], JSON_FILE],
   ['Goose', [], `goose session --with-streamable-http-extension "${MCP}"`],
   ['VS Code', [<>Run <b>MCP: Add Server</b> from the Command Palette.</>, <>Choose <b>HTTP</b>, paste the address, and sign in when it asks.</>]],
-  ['Grok Build (Cursor)', [<>Add this to <code>~/.cursor/mcp.json</code>, and sign in when it asks.</>], JSON_FILE],
 ]
 
 const Apps = ({ list, open }: { list: typeof CHATS; open?: string }) => (
