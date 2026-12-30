@@ -250,7 +250,7 @@ async def begin(_):
     for d in everything():  # searches cut off by a restart
         if d["status"] == "running" and not QUEUE:
             start(d["id"])
-    quick.submit(names.near, 0, 0)  # reads the town names, or the first visitor waits 2 seconds for them
+    names.towns()  # before anybody is let in, or the first visitors each make it read all the names at once, and wait 10 seconds
     async with mcp.session_manager.run():
         yield
 
