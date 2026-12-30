@@ -441,7 +441,7 @@ function Compare({ d, p, line, year = LAST, stay = false, shape = stay ? 'md:asp
   )
 }
 
-function Card({ d, p, n, line, to, open }: { d: Search; p: Place; n: number; line: Line; to: string; open: boolean }) {
+function Card({ d, p, n, line, to, open }: { d: Search; p: Place; n?: number; line: Line; to: string; open: boolean }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (open) box.current?.scrollIntoView({ block: 'nearest' }) // the arrow keys can reach a tile that is off the screen
@@ -451,7 +451,7 @@ function Card({ d, p, n, line, to, open }: { d: Search; p: Place; n: number; lin
     <Link to={to} aria-current={open} className={`flex flex-col rounded-xl ${open ? 'outline-3 outline-offset-4 outline-gold' : ''}`}>
       <span className="relative">
         {d.mode === 'changed' ? <Compare d={d} p={p} line={line} /> : <Picture src={picture(d.id, p.place, LAST)} alt={p.name} className="rounded-xl" />}
-        <span className="number pointer-events-none absolute top-2 left-2">{n}</span>
+        {n && <span className="number pointer-events-none absolute top-2 left-2">{n}</span>}
       </span>
       <span className="mt-1.5 text-sm leading-snug font-semibold">{p.name}</span>
       <span className="text-xs leading-snug text-soft">{[where(p), warmth(p)].filter(Boolean).join(' · ')}</span>
@@ -479,6 +479,9 @@ function Since({ d }: { d: Search }) {
   )
 }
 
+/** The places a change search learned from. It skips them, so without this a search for something rare would hide most of its answer. */
+const known = (d: Search): Place[] => (d.mode === 'changed' && d.status === 'done' ? d.examples.map((e) => ({ ...e, change: '', warmer: null })) : [])
+
 function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void; map: boolean; p?: Place }) {
   const phone = useIsMobile()
   const [country, setCountry] = useState('')
@@ -486,24 +489,26 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
   const [error, setError] = useState('')
   const [all, setAll] = useState(false)
   const places = d.places.map((p, i) => ({ p, n: i + 1 })).filter(({ p }) => !hidden().includes(p.place))
-  const countries = [...new Set(places.map(({ p }) => p.country))]
+  const countries = [...new Set([...places.map(({ p }) => p), ...known(d)].map((p) => p.country))]
   const here = places.filter(({ p }) => !country || p.country === country)
   const older = here.filter(({ p }) => p.old)
   const shown = here.filter(({ p }) => !p.old || all || open?.old)
+  const start = known(d).filter((p) => !country || p.country === country)
   const example = d.examples[0]
   const looks = d.mode === 'looks'
   const to = (p?: Place) => at(d.id, { ...(map && { map: '1' }), ...(p && { p: p.place }) })
   const dots: Dot[] = shown.map(({ p, n }) => ({ lat: p.lat, lon: p.lon, number: n, label: `${n}. ${p.name}`, href: to(p) }))
   if (looks) dots.push(...d.examples.map((e) => ({ ...e, label: `Example: ${e.name}` })))
-  const showMap = shown.length > 0 && (!phone || map)
+  dots.push(...start.map((p) => ({ lat: p.lat, lon: p.lon, label: `Known place: ${p.name}`, href: to(p) })))
+  const showMap = dots.length > 0 && (!phone || map)
   const yours = looks && example && (
     <div className="relative">
       <Picture src={picture(d.id, 'e0', LAST)} alt={`Your example, ${example.name}`} className="aspect-[5/2]! rounded-[14px] md:aspect-[16/9]!" />
       <span className="absolute top-3 left-3 rounded-md bg-night/85 text-white px-2.5 py-1 text-[13px] font-bold">{d.examples.length > 1 ? `One of ${d.examples.length} examples` : 'Your example'}: {example.name}</span>
     </div>
   )
-  const detail = open && <Detail d={d} p={open} list={shown.map(({ p }) => p)} to={to} />
-  const card = ({ p, n }: (typeof shown)[number]) => <Card key={p.place} d={d} p={p} n={n} line={line} to={to(p)} open={p === open} />
+  const detail = open && <Detail d={d} p={open} list={[...shown.map(({ p }) => p), ...start]} to={to} />
+  const card = ({ p, n }: { p: Place; n?: number }) => <Card key={p.place} d={d} p={p} n={n} line={line} to={to(p)} open={p === open} />
   const showMore = () => more(d.id).then(set, (e: Error) => setError(e.message))
   return (
     <Page title={d.title} back="">
@@ -538,7 +543,7 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
             Comparing pictures with your example. This takes up to a minute.
           </p>
         )}
-        {(d.status === 'none' || d.status === 'failed' || (d.status === 'done' && !shown.length)) && (
+        {(d.status === 'none' || d.status === 'failed' || (d.status === 'done' && !shown.length && !start.length)) && (
           <section className="rounded-[14px] bg-card p-4">
             <h2 className="font-semibold">{d.status === 'failed' ? 'This search did not finish' : 'We found no places to show'}</h2>
             <p className="mt-1 mb-4 text-[15px] text-soft">{d.note || 'Try a bigger area, or describe the change in other words.'}</p>
@@ -547,7 +552,7 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
             </Link>
           </section>
         )}
-        {here.length > 0 && (
+        {(here.length > 0 || start.length > 0) && (
           <>
             <Warning />
             {d.note && <p className="text-[13px] text-soft">{d.note}</p>}
@@ -577,6 +582,18 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
                     </>
                   )}
                   {error && <p role="alert" className="text-sm">{error}</p>}
+                  {start.length > 0 && (
+                    <section className="mt-3 flex flex-col gap-3 border-t border-line pt-5">
+                      <div>
+                        <h2 className="text-lg font-bold">Known places we started from</h2>
+                        <p className="text-[13px] text-soft">
+                          The search learned from {start.length === 1 ? 'this one' : `these ${start.length}`}, {here.length ? 'then looked for' : 'and found no'} others like {start.length === 1 ? 'it' : 'them'}.
+                          {d.since > FIRST && ` We did not check if ${start.length === 1 ? 'it is' : 'they are'} newer than ${d.since}.`}
+                        </p>
+                      </div>
+                      <div className={GRID}>{start.map((p) => card({ p }))}</div>
+                    </section>
+                  )}
                 </div>
               )}
               {showMap && (
@@ -634,6 +651,7 @@ function Detail({ d, p, list, to }: { d: Search; p: Place; list: Place[]; to: (p
   const after = to(list[i + 1])
   const looks = d.mode === 'looks'
   const example = d.examples[p.like ?? 0]
+  const isKnown = known(d).some((x) => x.place === p.place)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input, .maplibregl-map')) return
@@ -699,7 +717,7 @@ function Detail({ d, p, list, to }: { d: Search; p: Place; list: Place[]; to: (p
           {sentence(p.change)}
         </div>
       )}
-      {!looks && example && (
+      {!looks && example && !isKnown && (
         <div className="flex items-center gap-3 rounded-[14px] bg-card p-3">
           {[FIRST, LAST].map((y) => <Picture key={y} src={picture(d.id, 'e0', y)} alt={`The example in ${y}`} className="w-14 flex-none rounded-lg" />)}
           <div className="min-w-0">
@@ -709,12 +727,12 @@ function Detail({ d, p, list, to }: { d: Search; p: Place; list: Place[]; to: (p
         </div>
       )}
       <p className="text-[13px] text-soft">
-        {point(p)}.{!looks && ' The yellow box is 320 m wide. That is the square that matched.'}
+        {point(p)}.{!looks && ` The yellow box is 320 m wide.${isKnown ? ' This place was already known, and the search learned from it.' : ' That is the square that matched.'}`}
       </p>
       {phone && <Warning />}
       <div className="flex flex-wrap gap-2.5">
         <MoreLikeThis key={p.place} p={p} changed={!looks} />
-        <button className="btn flex-1" onClick={reject}>Not a match</button>
+        {!isKnown && <button className="btn flex-1" onClick={reject}>Not a match</button>}
       </div>
     </section>
   )
@@ -732,7 +750,7 @@ function Found({ id, place, map }: { id: string; place: string | null; map: bool
         <p className="px-5 text-soft md:px-8 md:pt-5">{error || 'Opening...'}</p>
       </Page>
     )
-  return <Results d={d} set={set} map={map} p={d.places.find((x) => x.place === place)} />
+  return <Results d={d} set={set} map={map} p={[...d.places, ...known(d)].find((x) => x.place === place)} />
 }
 
 function PickPlace({ looks }: { looks: boolean }) {

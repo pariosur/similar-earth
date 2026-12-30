@@ -30,6 +30,11 @@ WAIT, WAITERS = 25, 20  # seconds get_search waits for a running search, and peo
 waiting = set()  # the people who are waiting now
 
 
+def time_left(d):
+    """In words, because the last step can take longer than its number says, and then the number stands still."""
+    return "taking longer than usual" if d["seconds"] > 200 else "about 2 minutes" if d["left"] > 90 else "about 1 minute" if d["left"] > 45 else "almost done"
+
+
 def connect(saved, one, picture, ask):
     mcp = MCPServer("Similar Earth", website_url=SITE, auth_server_provider=apps.Apps(SITE), auth=AuthSettings(
         issuer_url=SITE, resource_server_url=SITE + "/mcp", validate_token_resource=True,
@@ -65,7 +70,7 @@ def connect(saved, one, picture, ask):
         """A search that has no result to show, or not yet."""
         out = dict(id=d["id"], title=d["title"], link=f"{SITE}/?s={d['id']}")
         if people.running(d):
-            return dict(out, status="running", step=d["step"], places_so_far=len(d["places"]), **({"seconds_left_about": d["left"]} if "left" in d else {}),
+            return dict(out, status="running", step=d["step"], places_so_far=len(d["places"]), **({"time_left": time_left(d)} if "left" in d else {}),
                         next="Call get_search with this id. It waits for the result.")
         return dict(out, status="found_nothing" if d["status"] == "none" else "failed", message=d["note"] or "It stopped halfway. Plan it again.")
 
@@ -146,11 +151,16 @@ def connect(saved, one, picture, ask):
             out["more"] = "There may be more places. A visitor can ask for them on the page."
         out["places"] = [dict(place=p["place"], near=p["name"], region=p["region"], country=p["country"], lat=round(p["lat"], 4), lon=round(p["lon"], 4),
                               pictures_show=p["change"], link=f"{SITE}/?s={id}&p={p['place']}", **({"looks_older_than_asked": True} if p["old"] else {})) for p in d["places"]]
+        if d["examples"] and not looks:
+            out["known_places"] = [dict(place=e["place"], name=e["name"], region=e["region"], country=e["country"], lat=round(e["lat"], 4), lon=round(e["lon"], 4),
+                                        link=f"{SITE}/?s={id}&p={e['place']}") for e in d["examples"]]
+            out["about_known_places"] = ("Places that were already known, mostly from OpenStreetMap. The search learned from them and left them out of places. They are part of the answer, "
+                                         "so tell the user about them too, but not as places it discovered." + f" We did not check if they are newer than {d['since']}." * (d["since"] > 2018))
         return dict(out, credits=CREDITS)
 
     @mcp.tool(annotations=READS, structured_output=False)
     def see_place(id: str, place: str) -> list:
-        """See the satellite pictures of one place from get_search, before and after. Each shows a few kilometers around it."""
+        """See the satellite pictures of one place from get_search, also a known place, before and after. Each shows a few kilometers around it."""
         d = finished(id)
         note("see_place", search=id, place=place[:40])
         years = [2025] if d["mode"] == "looks" else [d["since"], 2025]

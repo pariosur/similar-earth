@@ -20,6 +20,7 @@ A, P = V.apps, V.people
 base = dict(step="Done", what="a gold mine", countries=["PE"], note="", updated=1, examples=[], flags={}, want=10, spec=dict(question="SECRET WORDS"))
 place = dict(place="77", lat=-12.6, lon=-69.8, change="a clearing", old=None)
 V.save("gold-mine-pe", dict(base, id="gold-mine-pe", title="New gold mines in Peru", status="done", since=2021, places=[place, dict(place, place="78", old=True)]))
+V.save("airports", dict(base, id="airports", title="Airports", status="done", since=2018, places=[], examples=[dict(name=n, lat=19.0, lon=73.0, source="", vector=[1]) for n in ("Old Field", "")]))
 V.save("busy", dict(base, id="busy", title="Busy", status="running", since=2018, places=[place], started=1))
 V.judge.picture = lambda lon, lat, year, box=True: V.judge.Image.new("RGB", (64, 64))
 server = uvicorn.Server(uvicorn.Config(V.app, port=PORT, log_level="error"))
@@ -97,6 +98,12 @@ d = json.loads(text)
 assert [p.get("looks_older_than_asked") for p in d["places"]] == [None, True] and "70%" in d["dates"] and "mistakes" in d["warning"]
 assert "SECRET" not in text, "never the question as it was typed on the site"
 assert [x["type"] for x in call(key, "see_place", id="gold-mine-pe", place="77")["content"]] == ["text", "image", "text", "image", "text", "text"]
+air = json.loads(call(key, "get_search", id="airports")["content"][0]["text"])
+assert air["places"] == [] and [k["place"] for k in air["known_places"]] == ["e0", "e1"] and air["known_places"][0]["name"] == "Old Field", "the places it learned from are part of the answer"
+assert air["known_places"][1]["name"] and "vector" not in str(air) and "newer" not in air["about_known_places"], "one without a name gets the nearest town"
+assert "known_places" not in d, "nothing to say when there are none"
+assert [x["type"] for x in call(key, "see_place", id="airports", place="e1")["content"]].count("image") == 2
+assert [V.connector.time_left(dict(seconds=s, left=l)) for s, l in ((5, 115), (60, 60), (150, 20), (260, 20))] == ["about 2 minutes", "about 1 minute", "almost done", "taking longer than usual"]
 for name, a, why in (("get_search", dict(id="nope"), "No such search"), ("get_search", dict(id="../_spent"), "No such search"), ("see_place", dict(id="busy", place="77"), "not finished"),
                      ("see_place", dict(id="gold-mine-pe", place="99"), "No such picture"), ("list_searches", {}, "question")):
     r = call(key, name, **a)

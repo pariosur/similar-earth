@@ -145,7 +145,9 @@ def public(d):
     if d["status"] == "running" and d.get("started"):
         out["seconds"] = round(time.time() - d["started"])
         out["left"] = max(LEFT[0] - out["seconds"], LEFT[1 if not d["examples"] else 2 if not d["step"].startswith("Checked") else 3])
-    out["examples"] = [{k: e[k] for k in ("name", "lat", "lon", "source")} for e in d["examples"]]
+    # the search skips the places it learned from, so they are shown apart from the ones it found. "e0" is what picture() calls them
+    out["examples"] = [dict(near := names.near(e["lat"], e["lon"], tuple(d["countries"])), place=f"e{i}", name=e["name"] or near["name"],
+                            lat=e["lat"], lon=e["lon"], source=e["source"]) for i, e in enumerate(d["examples"])]
     places = [dict({k: p.get(k) for k in ("place", "lat", "lon", "change", "warmer", "old", "like")}, **names.near(p["lat"], p["lon"], tuple(d["countries"])))
               for p in d["places"] if d["id"] in HOME or sum(x[0] != "v" for x in d["flags"].get(p["place"], [])) < FLAGS]
     new = [p for p in places if not p["old"]]
@@ -524,7 +526,7 @@ def find(name):
 
 def tile(d):
     return dict(id=d["id"], mode=d.get("mode", "changed"), status=d["status"], title=d["title"], since=d["since"], places=len(fresh(d)),
-                cover=COVERS.get(d["id"], d["places"][0]["place"]) if d["places"] else "", home=HOME.index(d["id"]) if d["id"] in HOME else None, updated=d["updated"])
+                cover=COVERS.get(d["id"], d["places"][0]["place"]) if d["places"] else "e0" if d["examples"] and d["status"] == "done" else "", home=HOME.index(d["id"]) if d["id"] in HOME else None, updated=d["updated"])
 
 
 class SignIn(BaseModel):
