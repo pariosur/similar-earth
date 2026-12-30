@@ -370,7 +370,7 @@ function Working({ d }: { d: Search }) {
         <ul className="flex gap-2 overflow-x-auto" aria-label="The examples">
           {d.examples.slice(0, 12).map((e, i) => (
             <li key={i} className="w-14 flex-none">
-              <Picture src={picture(d.id, `e${i}`, LAST)} alt={e.name || point(e)} className="rounded-lg" />
+              <Picture src={picture(d.id, e.place, LAST)} alt={e.name || point(e)} className="rounded-lg" />
             </li>
           ))}
         </ul>
@@ -503,7 +503,7 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
   const showMap = dots.length > 0 && (!phone || map)
   const yours = looks && example && (
     <div className="relative">
-      <Picture src={picture(d.id, 'e0', LAST)} alt={`Your example, ${example.name}`} className="aspect-[5/2]! rounded-[14px] md:aspect-[16/9]!" />
+      <Picture src={picture(d.id, example.place, LAST)} alt={`Your example, ${example.name}`} className="aspect-[5/2]! rounded-[14px] md:aspect-[16/9]!" />
       <span className="absolute top-3 left-3 rounded-md bg-night/85 text-white px-2.5 py-1 text-[13px] font-bold">{d.examples.length > 1 ? `One of ${d.examples.length} examples` : 'Your example'}: {example.name}</span>
     </div>
   )
@@ -516,7 +516,7 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
         <h1 className="sr-only">{d.title}</h1>
         <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-6">
           <div className="flex items-center gap-3 rounded-[14px] bg-card p-2.5 md:min-w-[340px]">
-            {example && !looks && <Picture src={picture(d.id, 'e0', LAST)} alt="" className="w-12 flex-none rounded-[10px]" />}
+            {example && !looks && <Picture src={picture(d.id, example.place, LAST)} alt="" className="w-12 flex-none rounded-[10px]" />}
             <div className="min-w-0 flex-1">
               <div className="tag">{KIND[d.mode]}</div>
               <div className="text-sm leading-snug font-semibold">{looks || d.since > FIRST ? d.title : `${d.title}, ${FIRST} to ${LAST}`}</div>
@@ -719,7 +719,7 @@ function Detail({ d, p, list, to }: { d: Search; p: Place; list: Place[]; to: (p
       )}
       {!looks && example && !isKnown && (
         <div className="flex items-center gap-3 rounded-[14px] bg-card p-3">
-          {[FIRST, LAST].map((y) => <Picture key={y} src={picture(d.id, 'e0', y)} alt={`The example in ${y}`} className="w-14 flex-none rounded-lg" />)}
+          {[FIRST, LAST].map((y) => <Picture key={y} src={picture(d.id, example.place, y)} alt={`The example in ${y}`} className="w-14 flex-none rounded-lg" />)}
           <div className="min-w-0">
             <div className="tag">An example it learned from</div>
             <div className="text-sm leading-snug font-semibold">{example.name || point(example)}</div>

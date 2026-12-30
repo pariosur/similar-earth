@@ -146,10 +146,14 @@ def public(d):
         out["seconds"] = round(time.time() - d["started"])
         out["left"] = max(LEFT[0] - out["seconds"], LEFT[1 if not d["examples"] else 2 if not d["step"].startswith("Checked") else 3])
     # the search skips the places it learned from, so they are shown apart from the ones it found. "e0" is what picture() calls them
+    state = {n for _, n in names.named((d.get("spec") or {}).get("region", ""), d["countries"])}  # searches from before December 30, 2026 can hold places over the border
     out["examples"] = [dict(near := names.near(e["lat"], e["lon"], tuple(d["countries"])), place=f"e{i}", name=e["name"] or near["name"],
                             lat=e["lat"], lon=e["lon"], source=e["source"]) for i, e in enumerate(d["examples"])]
+    if out["mode"] == "changed" and state:
+        out["examples"] = [e for e in out["examples"] if e["region"] in state]
     places = [dict({k: p.get(k) for k in ("place", "lat", "lon", "change", "warmer", "old", "like")}, **names.near(p["lat"], p["lon"], tuple(d["countries"])))
               for p in d["places"] if d["id"] in HOME or sum(x[0] != "v" for x in d["flags"].get(p["place"], [])) < FLAGS]
+    places = [p for p in places if not state or p["region"] in state]
     new = [p for p in places if not p["old"]]
     out["places"] = new[:d["want"]] + [p for p in places if p["old"]]
     out["more"] = d["status"] == "done" and d["want"] < MOST and len(new) >= FIRST  # fewer than 10 means it already looked everywhere it could
@@ -201,7 +205,7 @@ def work(name):
         yes, _ = S.search(d["what"], d["spec"]["lookalikes"], d["countries"], [np.array(e["vector"]) for e in use],
                           [(e["lon"], e["lat"]) for e in d["examples"]], table=TABLE + "_small" * wide, after=after, want=d["want"],
                           each=EACH if not box and (not d["countries"] or len(d["countries"]) >= 8) else None, box=box,
-                          since=d["since"] if d["since"] > DATED else 0)
+                          since=d["since"] if d["since"] > DATED else 0, keep=lambda p: names.within(p, d["spec"].get("region", ""), d["countries"]))
         step("Done", status="done", **({} if fresh(d) or not d["places"] else dict(note=f"Everything we found looks older than {d['since']}.")))
     except Exception as e:
         print("search", name, "failed:", repr(e)[:500], flush=True)

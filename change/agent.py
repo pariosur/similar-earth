@@ -25,6 +25,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT + "/poc/change-search")  # ponytail: shares the tested picture check, move it here in phase 3
 import judge as J  # noqa: E402
+import names  # noqa: E402
 from judge import MODEL, PRICE, PROJECT, fetch, judge, token  # noqa: E402
 
 BEFORE, AFTER = 2018, 2025
@@ -58,10 +59,10 @@ Pick "something else" if none of the names is right. Pick "too unclear" only whe
 
 def check(lon, lat, what, lookalikes, near=True):
     """What appeared here? Gemini picks from a list of names. Asked yes or no instead, it accepted fish ponds as reservoirs."""
-    names = sorted({what, *lookalikes}) + ["something else", "nothing new", "too unclear"]
-    schema = obj(before=STR, after=STR, kind={"type": "STRING", "enum": names})
+    kinds = sorted({what, *lookalikes}) + ["something else", "nothing new", "too unclear"]
+    schema = obj(before=STR, after=STR, kind={"type": "STRING", "enum": kinds})
     ask = NAME.format(wide=1.3 if near else 2.5)
-    tag = hashlib.md5(json.dumps([ask, names]).encode()).hexdigest()[:8]
+    tag = hashlib.md5(json.dumps([ask, kinds]).encode()).hexdigest()[:8]
     r = judge(lon, lat, what, BEFORE, AFTER, ask, f"name{tag}_", schema, near, light=True)
     return dict(r, change=r["after"], answer={what: "yes", "too unclear": "unsure"}.get(r["kind"], "no"))
 
@@ -422,7 +423,8 @@ def examples(spec, log=lambda *_: None, count=lambda *_: None):
     log(f"{len(osm)} on the map, {sum(p['year'] is not None for p in osm)} dated after 2018, {len(spec['known'])} from Gemini", time.time() - t0)
     # Gemini's coordinates are rough, so look up to 3 km around them for the square that changed most
     places = osm + [dict(p, source="", year=None, across=0, rank=0, half=p.get("half", (3000, 3000))) for p in spec["known"]]
-    pool = changed(places) if places else []
+    ok = names.within([(p["lon"], p["lat"]) for p in places], spec.get("region", ""), spec["countries"])
+    pool = changed([p for p, k in zip(places, ok) if k]) if ok.any() else []
     log(f"{len(pool)} places to check", time.time() - t0)
     good, bad, cost = [], [], 0.0
     count(0, len(pool))

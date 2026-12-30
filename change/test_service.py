@@ -21,7 +21,8 @@ def examples(s, n=6, count=None):
     return dict(good=[dict(name="x", lat=len(runs), lon=i, source="", vector=np.ones((2, 64)) * i) for i in range(n)], cost=.1)
 
 
-def search(what, like, countries, good, known, table, after, want, each, box, since):
+def search(what, like, countries, good, known, table, after, want, each, box, since, keep):
+    assert keep([(1.0, 2.0), (3.0, 4.0)]).all(), "a whole country keeps everything"
     tables.append((table, len(good), len(known)))
     assert each == (None if countries else 3), "a worldwide search must not be all one country"
     yes = [dict(id=i, lat=1.0, lon=float(i), change="a mine", cost=.05) for i in range(3)]
@@ -108,7 +109,7 @@ V.agent.examples = examples
 ask()
 assert tables[-1][0] == "change.world_small", "a search with no country uses the small table, and one that found nothing can be tried again"
 
-def rounds(what, like, countries, good, known, table, after, want, each, box, since):
+def rounds(what, like, countries, good, known, table, after, want, each, box, since, keep):
     yes = []
     while len(yes) < want:
         yes += [dict(id=len(yes) + i, lat=1.0, lon=1.0, change="a dam", cost=.01) for i in range(12)]
@@ -173,7 +174,7 @@ assert all(refused(lambda: V.picture(d["id"], *a), 404) for a in (("99-0", 2020)
 assert refused(lambda: V.ask(V.Ask(question=" ")), 422)
 
 assert (V.name_of("a dam", ["ES"], "Andalusia"), V.name_of("a dam", ["BR", "PE"], "Amazon"), V.name_of("a dam", ["PE", "BR"])) == ("dam-andalusia-es", "dam-amazon", "dam-br-pe")
-def dated(what, like, countries, good, known, table, after, want, each, box, since):
+def dated(what, like, countries, good, known, table, after, want, each, box, since, keep):
     years.append((since, len(good)))
     yes = [dict(id=i, lat=1.0, lon=1.0, change="a mine", cost=.01, old=i > 1) for i in range(5)]
     after(yes, yes)

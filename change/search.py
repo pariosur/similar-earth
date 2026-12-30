@@ -147,11 +147,12 @@ def background(countries, n=4000, seed=0, table=TABLE):
     return unpack(r)
 
 
-def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_: None, table=TABLE, after=lambda *_: None, want=SHOWN, each=None, box=(), since=0):
+def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_: None, table=TABLE, after=lambda *_: None, want=SHOWN, each=None, box=(), since=0, keep=None):
     """good: changes of the examples in steps. Returns places with a yes, best first, and every check made.
     after(places, checks) is called at the end of each round, so a page can show what is there so far.
     It stops once it has found as many as want. Every round checks 20, so there can be more.
     each: at most this many places from one country. box: west, south, east, north limits.
+    keep: says which of many points may be shown, for a state inside its box.
     since: also ask of every yes if it was there before that year. Those come last, marked old, and do not count towards want."""
     t0 = time.time()
     good, bad, base = [np.asarray(g, "f8") for g in good], [], background(countries, seed=seed, table=table)
@@ -170,6 +171,8 @@ def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_
         ids, v, land = top(fit(good, bad, base), countries, table, each, box)
         p = spots(ids)
         ok = inside(p, box)
+        if keep:
+            ok &= keep(p)
         ids, v, land, p = [i for i, k in zip(ids, ok) if k], v[ok], land[ok], p[ok]
         pick = apart(p, seen, SHOWN, land, each, [c["country"] for c in checks if c["answer"] == "yes" and not c["old"]])
         t1 = time.time()
