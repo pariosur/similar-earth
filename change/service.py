@@ -147,7 +147,7 @@ def fresh(d):
 
 def public(d):
     """What a visitor may see. Never the question as it was typed, or who asked."""
-    out = {k: d[k] for k in ("id", "status", "step", "title", "what", "countries", "since", "note", "updated")}
+    out = {k: d[k] for k in ("id", "status", "step", "title", "what", "countries", "since", "note", "updated")} | dict(titles=d.get("titles", {}))
     out["mode"] = d.get("mode", "changed")
     if d["status"] == "running" and d.get("started"):
         out["seconds"] = round(time.time() - d["started"])
@@ -345,10 +345,11 @@ def run(name: str, request: Request):
     return dict(ok=True)
 
 
-# After a pin on the map there is no question of theirs to take the language from. One line for each language in frontend/src/next/locales
-FOUND = dict(en=("This looks like {}. Where should we look for more?", "{} in {}", "{} worldwide"),
-             es=("Esto parece {}. ¿Dónde buscamos más?", "{} en {}", "{} en todo el mundo"),
-             pt=("Isto parece {}. Onde vamos procurar mais?", "{} em {}", "{} no mundo todo"))
+# What the agent does not write: the question after a pin on the map, where there is no question of theirs to take the language from, and parts of titles.
+# One line for each language in frontend/src/next/locales
+FOUND = dict(en=("This looks like {}. Where should we look for more?", "{} in {}", "{} worldwide", " since {}", "Places like {}"),
+             es=("Esto parece {}. ¿Dónde buscamos más?", "{} en {}", "{} en todo el mundo", " desde {}", "Lugares como {}"),
+             pt=("Isto parece {}. Onde vamos procurar mais?", "{} em {}", "{} no mundo todo", " desde {}", "Lugares como {}"))
 
 
 class Ask(BaseModel):
@@ -372,7 +373,7 @@ class Flag(BaseModel):
     place: str = Field(max_length=30)
 
 
-def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=None, by_min=None, by_max=None, who=None):
+def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=None, by_min=None, by_max=None, who=None, titles=None):
     """Saved like the others, so it has an address and the same question is free the next time."""
     by_min = 1 if by_min is None else by_min  # a tenth of a degree is not "warmer"
     key = json.dumps([round(p["lat"], 3), round(p["lon"], 3), sorted(countries), sorted(without), climate, min_c, max_c, by_min, by_max])
@@ -383,7 +384,7 @@ def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=N
         need_room(LOOK, who)
         if who and (said := people.stop(who)):
             go = "like-" + hashlib.md5(name.encode()).hexdigest()[:16]  # so it can start as soon as they are signed in
-            save(f"_draft-{go}", dict(mode="looks", seen=True, spots=[p], title=title, countries=list(countries), without=list(without), climate=climate, min_c=min_c, max_c=max_c, by_min=by_min, by_max=by_max))
+            save(f"_draft-{go}", dict(mode="looks", seen=True, spots=[p], title=title, titles=titles or {}, countries=list(countries), without=list(without), climate=climate, min_c=min_c, max_c=max_c, by_min=by_min, by_max=by_max))
             return dict(said, go=go)
     with lock:
         if ready():
@@ -403,7 +404,7 @@ def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=N
             return public(load(name))
         if said := no():
             return said
-        save(name, dict(id=name, mode="looks", status="running", step="Comparing pictures", title=title, what="", countries=list(countries),
+        save(name, dict(id=name, mode="looks", status="running", step="Comparing pictures", title=title, titles=titles or {}, what="", countries=list(countries),
                         since=agent.BEFORE, note="", examples=[dict(name=p["name"], lat=p["lat"], lon=p["lon"], source="")], places=[],
                         pool=pool[:POOL], want=FIRST, flags={}, updated=time.time()))
         if who:
@@ -479,6 +480,7 @@ def begin_search(spec, sure=True, who=None):
         # the same search from another year has the same examples, and its picture checks are already paid for
         twin = next((o["examples"] for o in everything() if o["id"].split("-since-")[0] == base and o["examples"]), [])
         d = dict(id=name, status="running", step="Starting", title=spec["title"] + f" since {spec['since']}" * late, what=spec["what"],
+                 titles={k: x + FOUND[k][3].format(spec["since"]) * late for k, x in spec.get("titles", {}).items()},
                  countries=spec["countries"], since=spec["since"], note="", spec=spec, ask=True, examples=twin, places=[], want=FIRST, flags={}, started=time.time(), updated=time.time())
         save(name, d)
         if who:
@@ -545,7 +547,7 @@ def ask(q, who=None):
         if spec.get("mode") == "looks":
             if not spec["spots"]:
                 raise HTTPException(404, "Please type your search again.")
-            return looks(spec["spots"][min(q.spot, len(spec["spots"]) - 1)], *(spec[k] for k in ("title", "countries", "without", "climate", "min_c", "max_c", "by_min", "by_max")), who)
+            return looks(spec["spots"][min(q.spot, len(spec["spots"]) - 1)], *(spec[k] for k in ("title", "countries", "without", "climate", "min_c", "max_c", "by_min", "by_max")), who, spec.get("titles"))
         return begin_search(spec, who=who)
     if q.of:
         d = find(q.of)
@@ -560,11 +562,12 @@ def ask(q, who=None):
         if not new:
             return dict(status="refuse", message="We see no clear change here between 2018 and 2025. Try a spot where something new appeared.", options=[])
         country = names.near(new["lat"], new["lon"])["country"]
-        message, here, anywhere = FOUND[language]
+        message, here, anywhere, *_ = FOUND[language]
         return dict(status="ask", message=message.format(new["what"]), options=[here.format(new["title"], country), anywhere.format(new["title"])], lat=new["lat"], lon=new["lon"])
     if point and not question:
         near = names.near(q.lat, q.lon)["name"]
-        return looks(dict(name=near, lat=q.lat, lon=q.lon), f"Places like the land {near[0].lower() + near[1:]}" if near.startswith("Near ") else f"Places like {near}", who=who)
+        return looks(dict(name=near, lat=q.lat, lon=q.lon), f"Places like the land {near[0].lower() + near[1:]}" if near.startswith("Near ") else f"Places like {near}", who=who,
+                     titles={} if near.startswith("Near ") else {k: x[4].format(near) for k, x in FOUND.items() if k != "en"})  # the page has "Near" itself
     if len(question) < 3:
         raise HTTPException(422, "Please describe a place or a change.")
     try:
@@ -600,7 +603,7 @@ def find(name):
 
 
 def tile(d):
-    return dict(id=d["id"], mode=d.get("mode", "changed"), status=d["status"], title=d["title"], since=d["since"], places=len(fresh(d)),
+    return dict(id=d["id"], mode=d.get("mode", "changed"), status=d["status"], title=d["title"], titles=d.get("titles", {}), since=d["since"], places=len(fresh(d)),
                 cover=COVERS.get(d["id"], d["places"][0]["place"]) if d["places"] else f"e{d['examples'].index(used(d)[0])}" if used(d) and d["status"] == "done" else "", home=HOME.index(d["id"]) if d["id"] in HOME else None, updated=d["updated"])
 
 

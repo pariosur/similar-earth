@@ -65,7 +65,12 @@ const OURS = ['title', 'note', 'message', 'name']
 function heard<T>(x: T, key = ''): T {
   if (typeof x === 'string') return (OURS.includes(key) ? say(x) : x) as T
   if (Array.isArray(x)) return x.map((y) => (key === 'options' && typeof y === 'string' ? say(y) : heard(y))) as T
-  if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, heard(v, k)])) as T
+  if (x && typeof x === 'object') {
+    const out = Object.fromEntries(Object.entries(x).map(([k, v]) => [k, heard(v, k)]))
+    const { title, titles } = x as { title?: string; titles?: Record<string, string> }
+    if (titles?.[LANG] && out.title === title) out.title = titles[LANG] // the front page has titles we wrote ourselves
+    return out as T
+  }
   return x
 }
 

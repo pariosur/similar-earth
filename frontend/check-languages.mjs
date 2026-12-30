@@ -26,6 +26,7 @@ for (const file of files) {
   no('has a sentence nobody uses', Object.keys(page).filter((x) => !used.has(x)))
   no('has other {} than the English', Object.entries({ ...page, ...service }).filter(([en, x]) => holes(en) !== holes(x)).map(([en]) => en))
   if (!new RegExp(`\\b${file.slice(0, 2)}=\\("`).test(python)) wrong.push(`${file} misses its line in FOUND, in change/service.py`)
+  if (!new RegExp(`titles=obj\\(.*\\b${file.slice(0, 2)}=STR`).test(here('../change/agent.py'))) wrong.push(`${file} is not in "titles", in change/agent.py. Then run change/titles.py for the searches that exist`)
 }
 console.log(wrong.join('\n') || `${files.join(', ')}: complete, with ${used.size} sentences of the page and ${said.length} of the service`)
 process.exit(wrong.length ? 1 : 0)
