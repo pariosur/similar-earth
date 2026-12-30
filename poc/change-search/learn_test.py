@@ -1,6 +1,6 @@
 """Does a search over embeddings get better when it learns from its wrong results, and does packing the numbers make it cheaper?
 
-Usage: learn_test.py texts | learn | load | bigquery | clean      WORK=folder for the downloads and the results
+Usage: learn_test.py texts | learn | load | bigquery | index_load | index | clean      WORK=folder for the downloads and the results
 
 Written down before the first result, December 30, 2026:
 
@@ -33,7 +33,25 @@ Results, December 30, 2026. BigQuery cost about $0.57.
   2 Cost      PASS. Billed 6.0 times less for satellite and 7.6 for texts. C and D share at least 49 of 50. On 39 million rows: 20.77 GB and 4.10 GB.
   Seconds     No gain. 0.8 to 0.9 for VECTOR_SEARCH and 1.0 to 1.2 packed, on 39 million rows.
   Filter      VECTOR_SEARCH does read only the rows of one country when the table is clustered by country: 3.80 of 20.77 GB, exact mode.
-Not tested: a vector index, and other ways to store the numbers.
+
+Second test, rules written before its first result, December 30, 2026: is BigQuery's own vector index as cheap as packing?
+  Data        big: 39 million squares of Argentina, Chile and Spain, 64 numbers. text: 240,942 texts, 384 numbers.
+  Indexes     IVF and TREE_AH, both kinds BigQuery has, with the settings it picks itself, for the cosine.
+  Searches    The average of 5 examples and the learned weights of every start, best 50. IVF looks at its own default share of the groups,
+              and at 1%, 5% and 20% of them.
+  Found       How many of the exact 50 the index finds. Good enough is 47.5 of 50 on average, for the averages: ordinary searches by example.
+  Cost        Bytes billed for one search, and the bytes that the index adds to what is stored.
+  Pass mark   Packing wins if it is billed for at most half of what the cheapest good enough index is, on both tables. If no index setting is good
+              enough, packing wins on that table.
+
+Results, December 30, 2026. This test cost about $1.70.
+  Pass mark   FAIL. Packing loses on both tables.
+              big: IVF as it comes finds 49.6 of 50 and is billed 0.48 GB. Packed: 4.10 GB. The whole table: 20.45 GB.
+              text: IVF needs 5% of the groups to find 49.8, for 37 MB. Packed: 96 MB. The whole table: 742 MB.
+  Defaults    IVF as it comes finds only 26.2 of 50 on the texts, and 3 in the worst search. BigQuery gives no warning.
+  TREE_AH     BigQuery did not use it for a single search ("estimated performance gain too low") and billed the whole table.
+  Learned     Learned weights are not like any row, and the index finds them badly on big: 34.0 of 50 as it comes, 49.0 at 20% of the groups,
+              for 11.05 GB. There packing is 2.7 times cheaper. Seen afterwards, so it is not a pass.
 """
 import collections
 import csv
@@ -213,12 +231,12 @@ def load():
         print([j.result() for j in jobs], big.result()[1:], flush=True)
 
 
-spent = [0]
+spent, last = [0], [{}]
 
 
 def ask(sql):
-    """Rows, bytes billed and seconds of one query. Stops at $4 in all."""
-    assert spent[0] < 4 / 6.25 * 2 ** 40, "enough"
+    """Rows, bytes billed and seconds of one query. Stops at $1.15 a run, and one query can add 24 cents to that."""
+    assert spent[0] < 1.15 / 6.25 * 2 ** 40, "enough"
     url = f"https://bigquery.googleapis.com/bigquery/v2/projects/{S.PROJECT}/"
     head = {"Content-Type": "application/json", "Authorization": "Bearer " + S.token("gcp"), "x-goog-user-project": S.PROJECT}
 
@@ -227,7 +245,7 @@ def ask(sql):
             return json.loads(S.urllib.request.urlopen(S.urllib.request.Request(url + path, body and json.dumps(body).encode(), head), timeout=100).read())
         except S.urllib.error.HTTPError as e:
             raise RuntimeError(e.read()[:500].decode()) from e
-    j = call("jobs", dict(configuration=dict(query=dict(query=sql, useLegacySql=False, useQueryCache=False, maximumBytesBilled=str(30 * 10 ** 9))), jobReference=dict(projectId=S.PROJECT, location="US")))
+    j = call("jobs", dict(configuration=dict(query=dict(query=sql, useLegacySql=False, useQueryCache=False, maximumBytesBilled=str(42 * 10 ** 9))), jobReference=dict(projectId=S.PROJECT, location="US")))
     name, rows, page = j["jobReference"]["jobId"], [], ""
     while True:
         r = call(f"queries/{name}?location=US&timeoutMs=60000&maxResults=20000{page}")
@@ -240,6 +258,7 @@ def ask(sql):
     s = call(f"jobs/{name}?location=US")["statistics"]
     b = int(s["query"].get("totalBytesBilled", 0))
     spent[0] += b
+    last[0] = s["query"]
     return rows, b, (int(s["endTime"]) - int(s["startTime"])) / 1000
 
 
@@ -298,10 +317,64 @@ def bigquery():
     print(f"BigQuery ${spent[0] / 2 ** 40 * 6.25:.2f}")
 
 
+def index_load():
+    """Copies of the tables with an index each. BigQuery builds an index in the background, for free."""
+    import subprocess
+    subprocess.run(["bq", "--project_id=tierra-ai", "--location=US", "mk", "-f", "--dataset", "tierra-ai:bench"], check=True, stdout=subprocess.DEVNULL)
+    for n in ("text_float", "text_packed"):
+        subprocess.run(["bq", "--project_id=tierra-ai", "--location=US", "load", "--replace", "--source_format=PARQUET", "--parquet_enable_list_inference", f"bench.{n}", f"{W}{n}.parquet"],
+                       check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    one = ",".join(f"cast(((c{k // 8} >> {8 * (k % 8)}) & 255) - 128 as float64)" for k in range(64))
+    ask(f"create or replace table bench.big_float as select id, [{one}] as emb from change.world where country in (3, 6, 62)")
+    for t in ("big", "text"):
+        for kind in ("ivf", "tree_ah"):
+            ask(f"create or replace table bench.{t}_{kind} copy bench.{t}_float")
+            ask(f"create or replace vector index i_{t}_{kind} on bench.{t}_{kind}(emb) options(index_type='{kind.upper()}', distance_type='COSINE')")
+            print(t, kind, "asked for", flush=True)
+    print(f"BigQuery ${spent[0] / 2 ** 40 * 6.25:.2f}")
+
+
+def built():
+    return ask("select table_name, coverage_percentage, total_logical_bytes from bench.INFORMATION_SCHEMA.VECTOR_INDEXES order by 1")[0]
+
+
+def index():
+    runs, state = json.load(open(W + "learned.json")), built()
+    print(state, flush=True)
+    assert len(state) == 4 and all(int(r[1]) == 100 for r in state), "not built yet"
+    result = {}
+    for t, data, n in (("text", "texts", 240942), ("big", "satellite", 39331990)):  # the cheap one first
+        mine = [r for r in runs if r["data"] == data]
+        ws = [r["weights"][k] for k in ("average", "learned") for r in mine]
+
+        def look(table, options, few=None):
+            sql = with_function(f"table bench.{table}", few or ws, TOP).replace('{"use_brute_force":true}', options)
+            rows, b, sec = ask(sql)
+            got = collections.defaultdict(set)
+            for q, i in rows:
+                got[int(q)].add(i)
+            return got, b, sec
+        exact, b, _ = look(f"{t}_float", '{"use_brute_force":true}')
+        assert b >= n * 8
+        tries = [("exact", f"{t}_float", '{"use_brute_force":true}'), ("IVF default", f"{t}_ivf", "{}")]
+        tries += [(f"IVF {f:.0%}", f"{t}_ivf", f'{{"fraction_lists_to_search":{f}}}') for f in (.01, .05, .2)] + [("TREE_AH", f"{t}_tree_ah", "{}")]
+        for name, table, options in tries:
+            got = exact if name == "exact" else look(table, options)[0]
+            hit = [len(got[i] & exact[i]) for i in range(len(ws))]
+            _, b, sec = look(table, options, [ws[0]])
+            used = last[0].get("vectorSearchStatistics", {})
+            result[t, name] = (float(np.mean(hit[:len(mine)])), float(np.mean(hit[len(mine):])), b, sec)
+            print(f"{t:5} {name:12} finds {np.mean(hit[:len(mine)]):.1f} of {TOP} for averages (least {min(hit[:len(mine)])}), {np.mean(hit[len(mine):]):.1f} for learned   billed {b / 1e6:,.0f} MB  {sec:.1f} s  {used.get('indexUsageMode', '')} {[r.get('code') for r in used.get('indexUnusedReasons', [])]}", flush=True)
+        _, b, sec = ask(packed("change.world", ws[0], TOP, "country in (3, 6, 62)") if t == "big" else packed("bench.text_packed", ws[0], TOP, "true"))
+        good = [v[2] for (a, k), v in result.items() if a == t and k != "exact" and v[0] >= 47.5]
+        print(f"== {t}: packed {b / 1e6:,.0f} MB, {sec:.1f} s. Cheapest good enough index {min(good) / 1e6:,.0f} MB, {min(good) / b:.1f} times packed" if good else f"== {t}: packed {b / 1e6:,.0f} MB. No index setting is good enough", flush=True)
+    print(f"BigQuery ${spent[0] / 2 ** 40 * 6.25:.2f}")
+
+
 def clean():
     """Removes only the tables made by load()."""
     import subprocess
-    for n in ("sat_float", "sat_packed", "text_float", "text_packed", "big_float"):
+    for n in ("sat_float", "sat_packed", "text_float", "text_packed", "big_float", "big_ivf", "big_tree_ah", "text_ivf", "text_tree_ah"):
         subprocess.run(["bq", "--project_id=tierra-ai", "rm", "-f", "-t", f"bench.{n}"], check=True, stdin=subprocess.DEVNULL)
     subprocess.run(["bq", "--project_id=tierra-ai", "rm", "-f", "-d", "bench"], check=True, stdin=subprocess.DEVNULL)
 
