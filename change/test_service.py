@@ -4,7 +4,7 @@ import os
 import tempfile
 from types import SimpleNamespace
 
-os.environ.update(CHANGE_SAVED=tempfile.mkdtemp(), CHANGE_DAY_LIMIT="2")
+os.environ.update(CHANGE_SAVED=tempfile.mkdtemp(), CHANGE_DAY_LIMIT="3")
 import numpy as np
 from fastapi import HTTPException
 
@@ -146,6 +146,16 @@ assert (d["id"], d["title"][-10:], [p["old"] for p in d["places"]]) == ("gold-mi
 assert years == [(2021, len(V.load("gold-mine-pe")["examples"]))], "it reuses the examples of the same search"
 assert V.ask(V.Ask(of="gold-mine-pe", since=2019))["id"] == "gold-mine-pe" and len(years) == 1, "2019 needs no date check"
 assert next(x for x in V.saved() if x["id"] == d["id"])["places"] == 2
+real = V.S.bq
+V.S.bq = lambda sql: [["", "w900000000@2", "1", "1", "0.99", "0.99", "1.01", "1.01", None, "0"], ["", "w9@1", "1", "1", "0.99", "0.99", "1.01", "1.01", "2015", "0"]]
+assert [p["source"] for p in V.agent.in_table(dict(tags=[[dict(key="landuse", value="orchard")]], countries=["CO"]))] == ["https://www.openstreetmap.org/way/900000000"], "not the one dated 2015"
+V.S.bq = real
+V.S.search, V.agent.examples = search, lambda s: dict(good=[], down=True)
+spec.update(what="a pier", countries=["PT"])
+d = V.one(ask()["id"])
+assert (d["status"], "try again" in d["note"]) == ("failed", True), "a map server that is down is not the same as no examples"
+V.agent.examples = examples
+assert V.one(ask()["id"])["status"] == "done", "and it can be tried again"
 V.S.looks_any = lambda points, n: [dict(row=i, col=0, lat=float(i), lon=9.0, warmer=None, like=i % 2) for i in range(6)] if points[0][0] else None
 V.agent.alike, liked = lambda e, p: (0, e["name"]), "11111111-1111-1111-1111-111111111111"
 V.urllib.request.urlopen = lambda url, timeout: V.io.BytesIO(json.dumps(dict(title="My farms", slug="", pins=[dict(lat=5, lng=6, label="A"), dict(lat=7, lng=8)])).encode())
@@ -165,7 +175,7 @@ spec.update(countries=["PY"], known=[])
 assert V.load(V.ask(V.Ask(question=d["options"][0], lat=1.001, lon=2))["id"])["spec"]["known"][0]["lat"] == 1.001, "the picked place is an example"
 V.S.search = lambda *a, **k: 1 / 0
 
-V.spend(1.5 - V.spend(0))
+V.spend(2.5 - V.spend(0))
 spec.update(countries=["EC"])
 assert refused(ask, 429), "no new search when it could pass the day's limit"
 spec.update(countries=["PE"], what="a gold mine")

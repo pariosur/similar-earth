@@ -260,6 +260,23 @@ select id, country, {", ".join(f"c{i}" for i in range(8))} from {DATASET}.{area}
 where true qualify row_number() over (partition by country order by rand()) <= 2000""")
 
 
+def mapped():
+    """Things on OpenStreetMap that are at least 150 m across and may be new since mid-2018, from Overture's copy in BigQuery.
+    Overture comes out every month. Run this again after a new one, for about 21 cents and 10 minutes. It has no buildings, so warehouses come from the map server."""
+    first = f"""(starts_with(record, 'w') and safe_cast(regexp_extract(record, r'\\d+') as int64) > {600_000_000}
+      or starts_with(record, 'r') and safe_cast(regexp_extract(record, r'\\d+') as int64) > {8_300_000}
+      or exists(select 1 from unnest(tags) t where regexp_contains(t, r'^start_date=(2019|202\\d)')))"""
+    parts = " union all ".join(f"""select names.primary as name, sources.list[safe_offset(0)].element.record_id as record,
+      array(select concat(key, '=', value) from unnest(source_tags.key_value)) as tags, bbox.xmin as west, bbox.ymin as south, bbox.xmax as east, bbox.ymax as north
+      from `bigquery-public-data.overture_maps.{t}` where sources.list[safe_offset(0)].element.dataset = 'OpenStreetMap'""" for t in ("land_use", "infrastructure", "water"))
+    query(f"""create or replace table {DATASET}.mapped cluster by country as
+with a as ({parts}),
+b as (select *, (west + east) / 2 as lon, (south + north) / 2 as lat from a
+      where {first} and st_distance(st_geogpoint(west, south), st_geogpoint(east, north)) between 150 and 100000),
+c as (select country, geometry from `bigquery-public-data.overture_maps.division_area` where subtype = 'country')
+select any_value(b).*, any_value(c.country) as country from b join c on st_intersects(c.geometry, st_geogpoint(b.lon, b.lat)) group by b.record""")
+
+
 if __name__ == "__main__":
     os.makedirs(HERE, exist_ok=True)
-    {"step": step_size, "build": build, "send": send, "sample": sample, "small": small}[sys.argv[1]](*sys.argv[2:])
+    {"step": step_size, "build": build, "send": send, "sample": sample, "small": small, "mapped": mapped}[sys.argv[1]](*sys.argv[2:])

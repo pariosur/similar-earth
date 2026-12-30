@@ -466,6 +466,10 @@ The headline is a switch: "Find anywhere on Earth that [changed like this] [look
 - **Bright places:** snow and sand came out plain white. Those pictures now use the raw bands, with the brightness set for each place.
 - **New nickel mines in Indonesia** found no examples, so it gives no results.
 
+- **Our own copy of the map:** the free OpenStreetMap server was down on December 29 and "new avocado orchards in Colombia" wrongly said that no examples exist. Examples now come from `change.mapped` first: 43 million places from Overture Maps, 4.6 GB, made with `change/load.py mapped`. It has no buildings, so warehouses still need the public servers, now three of them. If no server answers and there are no examples, the page says to try again.
+- **Exact tags only:** "orchard" in Colombia gave oil palms as avocado examples, because the picture check cannot tell them apart. The agent now leaves out tags that mostly mean something else, and also looks for the local word.
+- **Avocados in Colombia** now gives 3 places from 1 example, all in the coffee region. The pictures cannot confirm the crop. Searches for one crop are the weak spot. How many examples pass the check changes from run to run: 5 in one, 1 in the next.
+
 Not built yet:
 
 - Sign in, removing a wrong example, and link previews.

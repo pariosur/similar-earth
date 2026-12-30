@@ -160,6 +160,8 @@ def work(name):
             step("Looking for real examples")
             r = agent.examples(d["spec"])
             settle()
+            if r.get("down") and not r["good"] and not borrowed(d):
+                return step("Failed", status="failed", note="The map service we use to find examples is not answering. Please try again in a few minutes.")
             step("Found examples", examples=[dict(name=e["name"], lat=e["lat"], lon=e["lon"], source=e["source"],
                                                   vector=((e["vector"][1] - e["vector"][0]) / S.STEP).round(2).tolist()) for e in r["good"]])
         use = d["examples"]

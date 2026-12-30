@@ -31,7 +31,7 @@ WANT, TRY, NEAR_KM = 8, 40, 5  # examples to collect, places to check at most, l
 TILES, PER_TILE = 100, 4  # embedding tiles (82 km) to read at most, places to check from each
 # OpenStreetMap numbers things in the order they are added. These were reached in mid-2018, so anything lower is too old to be new.
 FIRST_WAY, FIRST_REL = 600_000_000, 8_300_000
-OVERPASS = "https://overpass-api.de/api/interpreter"
+OVERPASS = [f"https://{h}/api/interpreter" for h in ("overpass-api.de", "overpass.private.coffee", "overpass.kumi.systems")]  # free public servers, often busy
 INDEX = ROOT + "/poc/change-search/data/aef_index.parquet"
 
 STR, NUM = {"type": "STRING"}, {"type": "NUMBER"}
@@ -103,8 +103,8 @@ region: the name of the area if it is not made of whole countries, such as "Amaz
 box: for a region, its west, south, east and north limits in degrees. If its shape is irregular, choose the box around its core, so that most of the box is really in the region. Otherwise empty.
 example_countries: if countries is empty, 4 countries where this has happened often since 2018. Otherwise empty.
 since: the first year they care about, from 2018 to 2025, such as 2021 for "since 2021" and 2022 for "after 2021". Use 2018 if they do not say.
-tags: 1 to 4 ways that OpenStreetMap maps this thing. Each is a list of key and value pairs that must all match. Use real, common tags, most specific first.
-known: up to 12 real places where this appeared after 2018, inside the area asked for, with your best coordinates. Only ones you are confident about. May be empty.
+tags: 1 to 4 ways that OpenStreetMap maps this thing. Each is a list of key and value pairs that must all match. Use real, common tags, most specific first. Use one pair when it says enough: crop=avocado, not landuse=orchard with crop=avocado. Leave out a tag that is mostly used for other things that look alike from above: for avocados use crop, trees and produce, but never landuse=orchard alone, because most of those are other trees. If people there would tag it with a local word, add that as its own way, such as crop=aguacate for avocados in Colombia.
+known: up to 12 real places where this appeared after 2018, inside the area asked for, with your best coordinates. If you know few exact ones, add districts or towns where many of them appeared, with the coordinates of that land and not of the town. Only ones you are confident about. May be empty.
 The rest is for "looks" only. For "changed" use null, empty lists and "any".
 spots: 4 points on land that show what people picture when they name this place, best first, at least 5 km apart. For a region, choose the famous landscape in it, such as the hills of Val d'Orcia for Tuscany, never its middle or its outskirts. Keep away from factories, main roads and towns unless they ask for a town. If they describe a landscape without naming a place, choose well-known examples of it. name says which spot it is, such as "Val d'Orcia, Tuscany".
 without: two-letter ISO codes of countries to leave out. Do not add the place's own country unless they ask for other countries.
@@ -178,7 +178,7 @@ title: the same as a short plural title, such as "New solar farms" or "Forest cl
 def whats_new(lat, lon):
     """What changed at a point on the map. It looks at the square that changed most within 600 m, because a pin is never exact.
     Returns None if nothing clearly did."""
-    found = changed([dict(name="", lat=lat, lon=lon, source="", year=None, half=(600, 600))])
+    found = changed([dict(name="", lat=lat, lon=lon, source="", year=None, rank=0, half=(600, 600))])
     if not found:
         return None
     p = found[0]
@@ -225,13 +225,14 @@ def understand(question, saved=(), looks=None):
 
 
 def overpass(query):
-    for k in range(3):
+    """None if no server answered, which is not the same as finding nothing."""
+    for server in OVERPASS:
         try:
-            r = urllib.request.Request(OVERPASS, urllib.parse.urlencode({"data": query}).encode(), {"User-Agent": "research-script"})
+            r = urllib.request.Request(server, urllib.parse.urlencode({"data": query}).encode(), {"User-Agent": "research-script"})
             return json.loads(urllib.request.urlopen(r, timeout=45).read())["elements"]
-        except (OSError, ValueError):
-            time.sleep(1 + k)
-    return []
+        except (OSError, ValueError) as e:
+            print("map server", server, "failed:", repr(e)[:100], flush=True)
+    return None
 
 
 def km(a, b):
@@ -239,12 +240,52 @@ def km(a, b):
     return 6371 * math.hypot(x, math.radians(b[1] - a[1]))
 
 
+def in_table(spec):
+    """The same from our own table, see mapped() in load.py. Takes seconds, but has no buildings and is up to a month or two old."""
+    from search import bq  # here, because search imports this file
+    zones = spec["countries"] or ([] if spec.get("box") else spec["example_countries"])
+    # a value counts when the word is in it, as in trees=avocado_trees. understand() lets only plain words through
+    match = [" and ".join(f"exists(select 1 from unnest(tags) t where starts_with(t, '{p['key']}=') and strpos(lower(t), '{p['value'].lower()}') > 0)" for p in s) for s in spec["tags"]]
+    tests = ["(" + " or ".join(f"({m})" for m in match) + ")"]
+    if zones:
+        tests.append(f"country in ({','.join(repr(z) for z in zones)})")
+    if box := spec.get("box"):
+        tests.append(f"lon between {box[0]} and {box[2]} and lat between {box[1]} and {box[3]}")
+    rows = bq(f"""select ifnull(name, ''), record, lon, lat, west, south, east, north,
+        (select regexp_extract(t, r'^start_date=(\\d{{4}})') from unnest(tags) t where starts_with(t, 'start_date=') limit 1),
+        case {' '.join(f'when {m} then {i}' for i, m in enumerate(match))} end as rank
+        from change.mapped where {' and '.join(tests)} order by rank, farm_fingerprint(record) limit 5000""")
+    out = []
+    for name, record, *box, year, rank in rows:
+        lon, lat, w, s, e, n = map(float, box)
+        if year and int(year) <= BEFORE:
+            continue
+        kind, number = re.match(r"([wr])(\d+)", record).groups()
+        out.append(dict(name=name, lon=lon, lat=lat, across=1000 * km((w, s), (e, n)), year=year and int(year), rank=int(rank),
+                        half=(300 * km((w, s), (e, s)), 300 * km((w, s), (w, n))),
+                        source=f"https://www.openstreetmap.org/{'way' if kind == 'w' else 'relation'}/{number}"))
+    return out
+
+
 def mapped(spec):
+    """Places on OpenStreetMap that may be it, and whether the map could not be asked. The slow public server is only used if our table has few."""
+    if not spec["tags"]:
+        return [], False
+    try:
+        have = in_table(spec)
+    except Exception as e:
+        print("map table failed:", repr(e)[:200], flush=True)
+        have = []
+    if len(have) >= TRY:
+        return have, False
+    more = on_server(spec)
+    return list({p["source"]: p for p in have + (more or [])}.values()), more is None
+
+
+def on_server(spec):
     """Places on OpenStreetMap with these tags, at least 150 m across, added since mid-2018 or dated after 2018."""
     sets = ["".join(f'["{p["key"]}"="{p["value"]}"]' for p in s) for s in spec["tags"]]
     zones = spec["countries"][:6] or spec["example_countries"][:4]
-    if not sets:
-        return []
     # the server returns the lowest numbers first, so old entries must be left out in the query or they fill the limit
     def job(head, a):
         return f"[out:json][timeout:40]{head};(" + "".join(
@@ -255,7 +296,10 @@ def mapped(spec):
         jobs = [job(f"[bbox:{c[1]:.3f},{c[0]:.3f},{c[3]:.3f},{c[2]:.3f}]", "") for c in ((w, s0, x, y), (x, s0, e, y), (w, y, x, n), (x, y, e, n))]
     out = {}
     with ThreadPoolExecutor(2) as ex:  # the public server allows two at a time
-        for e in (e for r in ex.map(overpass, jobs) for e in r if "bounds" in e):
+        got = list(ex.map(overpass, jobs))
+        if all(r is None for r in got):
+            return None
+        for e in (e for r in got for e in r or [] if "bounds" in e):
             b, t = e["bounds"], e.get("tags", {})
             across = 1000 * km((b["minlon"], b["minlat"]), (b["maxlon"], b["maxlat"]))
             year = re.match(r"\d{4}", t.get("start_date", ""))
@@ -263,6 +307,7 @@ def mapped(spec):
                 continue
             out[e["type"], e["id"]] = dict(name=t.get("name", ""), lon=(b["minlon"] + b["maxlon"]) / 2, lat=(b["minlat"] + b["maxlat"]) / 2,
                                            across=across, year=year and int(year[0]),
+                                           rank=next((i for i, s in enumerate(spec["tags"]) if all(p["value"].lower() in t.get(p["key"], "").lower() for p in s)), len(spec["tags"])),
                                            # half of the inner 60% of its box, in m
                                            half=(300 * km((b["minlon"], b["minlat"]), (b["maxlon"], b["minlat"])),
                                                  300 * km((b["minlon"], b["minlat"]), (b["minlon"], b["maxlat"]))),
@@ -271,9 +316,9 @@ def mapped(spec):
 
 
 def spread(places, n):
-    """The n places that changed most, none within 5 km of another."""
+    """The n places that changed most, none within 5 km of another. Exact tags go before broader ones."""
     best = []
-    for p in sorted(places, key=lambda p: -p["change"]):
+    for p in sorted(places, key=lambda p: (p["rank"], -p["change"])):
         if len(best) < n and all(km((p["lon"], p["lat"]), (o["lon"], o["lat"])) > NEAR_KM for o in best):
             best.append(p)
     return best
@@ -307,7 +352,7 @@ def changed(places):
             taken[n[ok]] = True
             if ok.any():
                 jobs.append((crs, west, south, q, list(zip(n[ok], x[ok], y[ok]))))
-    jobs.sort(key=lambda j: -sum(20 if places[n]["year"] or not places[n]["source"] else 1 for n, _, _ in j[4]))
+    jobs.sort(key=lambda j: -sum(20 if places[n]["year"] or not places[n]["rank"] else 1 for n, _, _ in j[4]))
 
     def read(q):
         with rasterio.open("/vsicurl/" + q["path"].replace("gs://", "https://storage.googleapis.com/"), overview_level=4) as ds:
@@ -346,10 +391,10 @@ def done_by(jobs, seconds):
 def examples(spec, log=lambda *_: None):
     """Up to WANT places where it really appeared, each with a "yes" from the picture check."""
     t0 = time.time()
-    osm = mapped(spec)
+    osm, down = mapped(spec)
     log(f"{len(osm)} on the map, {sum(p['year'] is not None for p in osm)} dated after 2018, {len(spec['known'])} from Gemini", time.time() - t0)
     # Gemini's coordinates are rough, so look up to 3 km around them for the square that changed most
-    places = osm + [dict(p, source="", year=None, across=0, half=p.get("half", (3000, 3000))) for p in spec["known"]]
+    places = osm + [dict(p, source="", year=None, across=0, rank=0, half=p.get("half", (3000, 3000))) for p in spec["known"]]
     pool = changed(places) if places else []
     log(f"{len(pool)} places to check", time.time() - t0)
     good, bad, cost = [], [], 0.0
@@ -369,7 +414,7 @@ def examples(spec, log=lambda *_: None):
         if len(good) >= WANT:
             break
     ex.shutdown(wait=False, cancel_futures=True)  # checks already running finish on their own
-    return dict(good=good[:WANT], bad=bad, cost=cost, seconds=time.time() - t0)
+    return dict(good=good[:WANT], bad=bad, down=down, cost=cost, seconds=time.time() - t0)
 
 
 if __name__ == "__main__":
