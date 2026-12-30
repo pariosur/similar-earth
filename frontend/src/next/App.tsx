@@ -87,11 +87,11 @@ const Mine = () => {
   const me = useMe()
   return (
     <span className="flex items-center">
-    <Link to="?connect=1" className="hidden h-11 flex-none items-center rounded-full px-3 text-[15px] font-semibold hover:bg-fg/10 md:flex">
+    <Link to="?connect=1" className="flex h-11 min-w-11 flex-none items-center justify-center rounded-full px-1.5 text-[15px] font-semibold hover:bg-fg/10 md:px-3">
       MCP
     </Link>
     <Theme />
-    <Link to="?mine=1" className="flex h-11 flex-none items-center rounded-full px-3 text-[15px] font-semibold hover:bg-fg/10">
+    <Link to="?mine=1" className="-mr-1.5 flex h-11 flex-none items-center rounded-full px-1.5 text-[15px] whitespace-nowrap md:mr-0 md:px-3 font-semibold hover:bg-fg/10">
       {me?.email ? 'My searches' : 'Sign in'}
     </Link>
     </span>
@@ -977,7 +977,7 @@ const Apps = ({ list, open }: { list: typeof CHATS; open?: string }) => (
 
 /** How to use the searches from Claude and other assistants. The other side is change/connector.py. */
 const Connect = () => (
-  <Simple title="Similar Earth MCP">
+  <Simple title="Similar Earth MCP connector">
     <div className="mt-3 flex max-w-[680px] flex-col gap-9 text-[15px] leading-relaxed">
       <section>
         <p className="text-soft">
