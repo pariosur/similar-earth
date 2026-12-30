@@ -35,12 +35,17 @@ def safe(uri):
                 or u.scheme not in ("http", "https", "javascript", "data", "file", "blob", "vbscript", "about", "view-source", "ws", "wss", "ftp") and u.scheme)
 
 
+def plain(text):
+    """Without the hidden characters that can turn text around or steer a terminal."""
+    return " ".join("".join(c if c.isprintable() else " " for c in text).split())
+
+
 def asked(person, app, tool, about):
     """Keeps what was asked. Says no after too many calls in a day."""
     key = people.today(), "calls", person
     with lock:
         people.seen[key] = people.seen.get(key, 0) + 1
-        if people.seen[key] > CALLS:
+        if people.seen[key] > CALLS or not load("_person-" + person):  # or the account was deleted a moment ago
             return False
         doc = load("_asked-" + person) or dict(person=person, asked=[])
         doc["asked"] = [*doc["asked"], dict(at=round(time.time()), app=app, tool=tool, **about)][-ASKED:]
@@ -138,7 +143,7 @@ class Apps:
         if len(waiting) > 5000:
             raise AuthorizeError("temporarily_unavailable", "Too many people are connecting. Try again in a few minutes.")
         id = secrets.token_urlsafe(24)
-        waiting[id] = dict(until=time.time() + WAIT, params=params, client=client.client_id, app=" ".join((client.client_name or "An app").split())[:60], resource=self.resource)
+        waiting[id] = dict(until=time.time() + WAIT, params=params, client=client.client_id, app=plain(client.client_name or "")[:60] or "An app", resource=self.resource)
         return f"{self.site}/?allow={id}"
 
     async def load_authorization_code(self, client, code):

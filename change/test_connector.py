@@ -113,6 +113,8 @@ assert trade(other, code_for(app)).status_code == 400, "and another app cannot u
 for bad in ("http://evil.example/x", "javascript:alert(1)", "data:text/html,x", "file:///etc/passwd"):
     assert register(back=bad).status_code == 400, bad
 assert register(back="http://localhost:1234/cb").status_code == 201 and register(back="cursor://back/x").status_code == 201
+odd = ask_id(register(name="\u001b[2J\u202eBank").json()["client_id"])
+assert requests.get(f"{SITE}/allow/{odd}").json()["app"] == "[2J Bank", "no hidden characters in its name"
 assert register(name="x" * 9000).status_code == 400
 assert begin(app, back="https://evil.example/x").status_code == 400, "only the address it registered"
 assert "error=access_denied" in say(ask_id(app), yes=False).json()["to"]
@@ -145,6 +147,7 @@ assert rpc(new["access_token"], "tools/list").status_code == 401 and rpc(bob, "t
 call(bob, "list_searches", question="x")
 requests.delete(SITE + "/me?forget=true", cookies=cookie("bob"))
 assert rpc(bob, "tools/list").status_code == 401 and not V.load("_asked-gbob"), "deleting the account ends it and deletes what was asked"
+assert not A.asked("gbob", "Claude", "list_searches", {}) and not V.load("_asked-gbob"), "a slow call writes nothing back"
 V.save("_person-gbob", dict(id="gbob", email="bob@x.y", name="bob", searches={}))
 assert rpc(bob, "tools/list").status_code == 401, "also after signing up again"
 A.CALLS = 0

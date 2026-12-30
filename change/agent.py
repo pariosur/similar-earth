@@ -222,6 +222,12 @@ def hurry(ask, slow=12, limit=40):
         ex.shutdown(wait=False, cancel_futures=True)
 
 
+def clean(text, most=80):
+    """These words are shown to everybody, and to AI assistants. So only plain words, and nothing that works as a web address."""
+    text = re.sub(r"\.(?=[^\W\d])", " ", re.sub(r"[^\w ,.'()°&+-]", " ", text))
+    return " ".join(text.split())[:most].strip()
+
+
 def understand(question, saved=(), looks=None):
     """saved: things people searched for before. Using the same words for the same thing finds the saved search instead of paying again."""
     same = f'\nIf one of these means exactly what they ask for, including what was there in 2018 if they say so, use it word for word as "what": {json.dumps(sorted(saved)[:300])}' if saved else ""
@@ -237,6 +243,9 @@ def understand(question, saved=(), looks=None):
         out["region"], out["box"] = "", []
     out["known"] = [p for p in out["known"] if inside(p, out["box"])]
     out["spots"] = [p for p in out["spots"] if abs(p["lat"]) <= 90 and abs(p["lon"]) <= 180]
+    out.update({k: clean(out[k]) for k in ("what", "title", "region")}, **{k: [c for x in out[k][:10] if (c := clean(x))] for k in ("lookalikes", "narrower")})
+    for p in out["known"] + out["spots"]:
+        p["name"] = clean(p["name"])
     out["place"] = out["spots"][0] if out["spots"] else None
     out["since"] = min(max(int(out["since"]), BEFORE), AFTER)
     return dict(out, cost=cost, seconds=seconds)

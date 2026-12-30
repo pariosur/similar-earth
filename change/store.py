@@ -58,6 +58,11 @@ def drop(name):
             os.remove(f"{SAVED}/{name}.json")
 
 
+def running(d):
+    """A search that has not moved for an hour was cut off. It must not block new ones forever."""
+    return d["status"] == "running" and d["updated"] > time.time() - 3600
+
+
 def everything():
     names = (f[:-5] for f in os.listdir(SAVED) if f.endswith(".json") and not f.startswith("_"))
     return [d for d in map(load, names) if d]

@@ -9,7 +9,7 @@ import os
 import secrets
 import time
 
-from store import drop, load, lock, save
+from store import drop, load, lock, running, save
 
 CLIENT = os.environ.get("CHANGE_GOOGLE_CLIENT", "850854650458-sbmhfs6o3r8c0tn9n1hmkaq6eh4qfacl.apps.googleusercontent.com")  # public. It only works on the addresses listed in the Google console
 FREE = int(os.environ.get("CHANGE_FREE", 1))  # new searches without an account, ever
@@ -39,13 +39,22 @@ def google_server(x):
         return False
 
 
+def line(x):
+    """The connection behind an address. One home gets billions of IPv6 addresses, so all of those count as one."""
+    try:
+        ip = ipaddress.ip_address(x)
+    except ValueError:
+        return x
+    return str(getattr(ip, "ipv4_mapped", None) or (ip if ip.version == 4 else ipaddress.ip_network((ip, 64), strict=False)))
+
+
 def address(request):
     """On Cloud Run, Google adds the address that called us at the end of this header. Anything before it can be made up by the visitor,
     unless Firebase Hosting called us: it throws away what the visitor sent, and puts the real address before its own."""
     if "K_SERVICE" in os.environ:
         seen = [x.strip() for x in request.headers.get("x-forwarded-for", "").split(",")]
-        return seen[-2] if len(seen) > 1 and google_server(seen[-1]) else seen[-1]
-    return request.client.host
+        return line(seen[-2] if len(seen) > 1 and google_server(seen[-1]) else seen[-1])
+    return line(request.client.host)
 
 
 def who(request):
@@ -53,26 +62,32 @@ def who(request):
     token = request.cookies.get(COOKIE, "")
     s = load("_session-" + digest(token)) if token else None
     p = load("_person-" + s["person"]) if s and s["until"] > time.time() else None
+    p = p if p and s.get("born") == p.get("born") else None  # a cookie from before they deleted the account does not open the new one
     return dict(p or dict(id="v" + secrets.token_hex(12), email="", name="", searches={}), known=bool(p), address=address(request))
 
 
 def session(person, request, response):
     token = secrets.token_urlsafe(32)
-    save("_session-" + digest(token), dict(person=person, until=time.time() + KEEP))  # only the digest, so a leaked file signs nobody in
+    save("_session-" + digest(token), dict(person=person, born=(load("_person-" + person) or {}).get("born"), until=time.time() + KEEP))  # only the digest, so a leaked file signs nobody in
     response.set_cookie(COOKIE, token, max_age=KEEP, httponly=True, samesite="lax", secure=request.url.hostname not in ("localhost", "127.0.0.1"))
 
 
 def remember(p, search, new=False):
     """Puts a search in their list. A visitor only gets a list with their first new search, not for looking around."""
     with lock:
-        doc = load("_person-" + p["id"]) or (new and {k: p[k] for k in ("id", "email", "name", "searches")})
-        if not doc:
+        doc = load("_person-" + p["id"]) or (new and not p["known"] and {k: p[k] for k in ("id", "email", "name", "searches")})
+        if not doc:  # also when they deleted the account a moment ago
             return
         old = doc["searches"].pop(search, {})  # out and in again, so the last one asked for is at the end
         doc["searches"][search] = dict(at=time.time(), day=today() if new else old.get("day", ""))
         save("_person-" + p["id"], doc)
-        if new and not p["email"]:
-            seen[today(), p["address"]] = seen.get((today(), p["address"]), 0) + 1
+        if new:
+            seen[started(p)] = seen.get(started(p), 0) + 1
+
+
+def started(p):
+    """Where the searches they started today are counted, whatever came of them. Deleting the account does not clear it."""
+    return today(), "new", p["id"] if p["email"] else p["address"]
 
 
 def too_many(p):
@@ -97,11 +112,11 @@ def left(p):
 
 def stop(p):
     """Why this person may not start a new search now, or None."""
-    if any(day and d["status"] == "running" for d, day in mine(p)):
+    if any(day and running(d) for d, day in mine(p)):
         return dict(status="refuse", message="Your last search is still running. You can start another one when it is done.", options=[])
     if p["email"]:
-        return None if left(p) else dict(status="refuse", message=f"You have used your {DAILY} new searches for today. You get {DAILY} more tomorrow. Opening saved searches is always free.", options=[])
-    if left(p) and seen.get((today(), p["address"]), 0) < 3 * FREE:  # more than one, so an office or a school is not blocked after the first
+        return None if left(p) and seen.get(started(p), 0) < 2 * DAILY else dict(status="refuse", message=f"You have used your {DAILY} new searches for today. You get {DAILY} more tomorrow. Opening saved searches is always free.", options=[])
+    if left(p) and seen.get(started(p), 0) < 3 * FREE:  # more than one, so an office or a school is not blocked after the first
         return None
     return dict(status="signin", message=f"Your free search is used. Sign in to run this one. You get {DAILY} new searches a day.", options=[])
 
@@ -117,7 +132,7 @@ def sign_in(credential, visitor, request, response):
     g = google(credential)
     name = "g" + digest(g["sub"])[:24]
     with lock:
-        doc = load("_person-" + name) or dict(id=name, searches={})
+        doc = load("_person-" + name) or dict(id=name, born=secrets.token_hex(8), searches={})
         doc.update(email=g["email"], name=g.get("name", ""))
         if not visitor["email"]:
             for s, x in visitor["searches"].items():  # the free one does not count towards today's

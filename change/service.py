@@ -51,10 +51,11 @@ import judge
 import names
 import people
 import store
-from store import SAVED, everything, load, lock, save  # noqa: F401
+from store import SAVED, everything, load, lock, running, save  # noqa: F401
 
 TABLE = os.environ.get("CHANGE_TABLE", "change.world")
 DAY_LIMIT = float(os.environ.get("CHANGE_DAY_LIMIT", 5))  # dollars
+LOOK = 0.30  # and for a "looks like"
 HOLD = 0.65  # kept free for each running search, the most one should cost
 ENOUGH = 5  # with fewer examples than this, borrow from saved searches for the same thing elsewhere
 FIRST, MOST = 10, S.SHOWN  # places shown at first, and after asking for more
@@ -69,7 +70,7 @@ HOME = ["cleared-field-or-pasture-that-was-dense-rainforest-in-2018-amazon", "ba
         "like-chianti-hills-near-greve-tuscany-ae9da89b", "sugarcane", "like-deadvlei-surrounding-dunes-1fef147e", "avocado"]
 # The home page, in this order. Picked by eye. The other featured maps still open from old links, but their pins are often beside the thing they name.
 COVERS = {HOME[0]: "134171725922999"}  # the place shown on the home page, when the first one is not the clearest
-FLAGS = 2  # different visitors before a place is hidden
+FLAGS = 2  # different signed-in people before a place is hidden. Never on the home page searches, which we picked ourselves
 judge.MAX_DOLLARS = float("inf")  # that cap is per process. Here a search makes at most 120 checks and the day has a limit
 POOL, BATCH, SLOW = 36, 12, 25  # "looks like": places to compare with the example at most, at once, and seconds to wait for them
 jobs = ThreadPoolExecutor(2)
@@ -99,9 +100,18 @@ def settle():
 settle.last = 0.0
 
 
-def room():
-    """Is there money left today for one more search, counting the ones still running?"""
-    return spend(0) + HOLD * (1 + sum(d["status"] == "running" and d.get("mode") != "looks" for d in everything())) <= DAY_LIMIT
+def room(hold=HOLD, who=None):
+    """Is there money left today for one more search, counting the ones still running?
+    People without an account share half of the day, so nobody can use it all up by pretending to be many."""
+    taken = sum(LOOK if d.get("mode") == "looks" else HOLD for d in everything() if running(d))
+    return spend(0) + taken + hold <= DAY_LIMIT * (.5 if who and not who["email"] else 1)
+
+
+def need_room(hold, who=None):
+    if not room(hold):
+        raise HTTPException(429, "Today's limit for new searches is reached. Saved searches still work.")
+    if not room(hold, who):
+        raise HTTPException(429, "Please sign in to search for something new today. Saved searches still work.")
 
 
 def slug(text):
@@ -131,7 +141,7 @@ def public(d):
         out["left"] = max(LEFT[0] - out["seconds"], LEFT[1 if not d["examples"] else 2 if not d["step"].startswith("Checked") else 3])
     out["examples"] = [{k: e[k] for k in ("name", "lat", "lon", "source")} for e in d["examples"]]
     places = [dict({k: p.get(k) for k in ("place", "lat", "lon", "change", "warmer", "old", "like")}, **names.near(p["lat"], p["lon"], tuple(d["countries"])))
-              for p in d["places"] if len(d["flags"].get(p["place"], [])) < FLAGS]
+              for p in d["places"] if d["id"] in HOME or sum(x[0] != "v" for x in d["flags"].get(p["place"], [])) < FLAGS]
     new = [p for p in places if not p["old"]]
     out["places"] = new[:d["want"]] + [p for p in places if p["old"]]
     out["more"] = d["status"] == "done" and d["want"] < MOST and len(new) >= FIRST  # fewer than 10 means it already looked everywhere it could
@@ -202,7 +212,7 @@ def compare(name):
     """For "looks like": Gemini compares each place with the example. It says what they share, or leaves the place out if it is different."""
     d = load(name)
     try:
-        while len(d["places"]) < d["want"] and d["pool"]:
+        while len(d["places"]) < d["want"] and d["pool"] and spend(0) < DAY_LIMIT:
             batch, d["pool"] = d["pool"][:BATCH], d["pool"][BATCH:]  # may find a few too many, which "Show more" uses
             before, fit = d["places"], {}
             ex = ThreadPoolExecutor(len(batch))
@@ -226,8 +236,8 @@ def compare(name):
             show()
     finally:
         with lock:
-            d.update(status="done" if d["places"] else "none", step="Done", flags=load(name)["flags"], updated=time.time(),
-                     note="" if d["places"] else "Nowhere fits all of that. Try fewer limits.")
+            d.update(status="done" if d["places"] else "failed" if d["pool"] else "none", step="Done", flags=load(name)["flags"], updated=time.time(),
+                     note="" if d["places"] else "We could not finish this one. Please try again later." if d["pool"] else "Nowhere fits all of that. Try fewer limits.")
             save(name, d)
 
 
@@ -316,14 +326,16 @@ class Flag(BaseModel):
     place: str = Field(max_length=30)
 
 
-def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=None, by_min=None, by_max=None):
+def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=None, by_min=None, by_max=None, who=None):
     """Saved like the others, so it has an address and the same question is free the next time."""
     by_min = 1 if by_min is None else by_min  # a tenth of a degree is not "warmer"
     key = json.dumps([round(p["lat"], 3), round(p["lon"], 3), sorted(countries), sorted(without), climate, min_c, max_c, by_min, by_max])
     name = "like-" + (re.sub(r"[^a-z0-9]+", "-", p["name"].lower()).strip("-")[:40] + "-" + hashlib.md5(key.encode()).hexdigest()[:8]).strip("-")
+    ready = lambda: (d := load(name)) and (d["status"] in ("done", "none") or running(d))  # noqa: E731
     with lock:
-        if load(name):
+        if ready():
             return public(load(name))
+        need_room(LOOK, who)
     r = S.looks(p["lat"], p["lon"], countries, without, climate, min_c, max_c, n=2 * POOL, by_min=by_min, by_max=by_max)
     settle()
     if r is None:
@@ -333,8 +345,9 @@ def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=N
     if home["region"]:  # more of Tuscany is not an answer to "like Tuscany"
         pool = [c for c in pool if (n := names.near(c["lat"], c["lon"]))["region"] != home["region"] or n["country"] != home["country"]]
     with lock:
-        if load(name):  # asked twice at the same moment
+        if ready():  # asked twice at the same moment
             return public(load(name))
+        need_room(LOOK, who)
         save(name, dict(id=name, mode="looks", status="running", step="Comparing pictures", title=title, what="", countries=list(countries),
                         since=agent.BEFORE, note="", examples=[dict(name=p["name"], lat=p["lat"], lon=p["lon"], source="")], places=[],
                         pool=pool[:POOL], want=FIRST, flags={}, updated=time.time()))
@@ -395,14 +408,14 @@ def begin_search(spec, sure=True, who=None):
     name = base + f"-since-{spec['since']}" * late
     with lock:
         d = load(name)
-        if d and d["status"] in ("running", "done"):
+        if d and (d["status"] == "done" or running(d)):
             return public(d)
         if not room():
             raise HTTPException(429, "Today's limit for new searches is reached. Saved searches still work.")
         if not sure:
             save(f"_draft-{name}", spec)
             return dict(status="confirm", go=name, title=spec["title"] + f" since {spec['since']}" * late, message=spec["what"][:1].upper() + spec["what"][1:], options=spec["narrower"][:3])
-        if who and (no := people.stop(who)):
+        if who and (no := people.stop(who) or not room(who=who) and dict(status="signin", message="Sign in to run this one. The free searches of today are used up.", options=[])):
             save(f"_draft-{name}", spec)  # so it can start as soon as they are signed in
             return dict(no, go=name)
         # the same search from another year has the same examples, and its picture checks are already paid for
@@ -431,8 +444,8 @@ def asked(q: Ask, request: Request, response: Response):
 
 
 def ask(q, who=None):
-    if spend(0) >= DAY_LIMIT:
-        raise HTTPException(429, "Today's limit for new searches is reached. Saved searches still work.")
+    if spend(0) >= DAY_LIMIT * .5:
+        need_room(.01, who)  # reading a question costs about a cent
     if q.go:
         spec = load(f"_draft-{q.go}") if re.fullmatch(r"[a-z0-9-]+", q.go) else None
         if not spec:
@@ -454,7 +467,7 @@ def ask(q, who=None):
                     options=[f"{new['title']} in {country}", f"{new['title']} worldwide"], lat=new["lat"], lon=new["lon"])
     if point and not question:
         near = names.near(q.lat, q.lon)["name"]
-        return looks(dict(name=near, lat=q.lat, lon=q.lon), f"Places like the land {near[0].lower() + near[1:]}" if near.startswith("Near ") else f"Places like {near}")
+        return looks(dict(name=near, lat=q.lat, lon=q.lon), f"Places like the land {near[0].lower() + near[1:]}" if near.startswith("Near ") else f"Places like {near}", who=who)
     if len(question) < 3:
         raise HTTPException(422, "Please describe a place or a change.")
     try:
@@ -474,7 +487,7 @@ def ask(q, who=None):
                         options=[f"1 to 3 °C {how}", f"3 to 6 °C {how}", f"More than 6 °C {how}"])
         best = agent.typical(spec["title"], spec["spots"])
         settle()
-        return looks(best, spec["title"], spec["countries"], spec["without"], how, spec["min_c"], spec["max_c"], spec["by_min"], spec["by_max"])
+        return looks(best, spec["title"], spec["countries"], spec["without"], how, spec["min_c"], spec["max_c"], spec["by_min"], spec["by_max"], who)
     if point:  # the place they picked is one of the examples, and it is checked like the others
         spec["known"].insert(0, dict(name=names.near(q.lat, q.lon)["name"], lat=q.lat, lon=q.lon, half=(160, 160)))
     return begin_search(spec, q.sure, who)
@@ -522,8 +535,9 @@ def sign_in(q: SignIn, request: Request, response: Response):
 @app.delete("/me")
 def sign_out(request: Request, response: Response, forget: bool = False):
     if forget:
-        apps.forget(people.who(request)["id"])
-        people.forget(people.who(request), request, response)
+        with lock:  # so nothing is written in between
+            apps.forget(people.who(request)["id"])
+            people.forget(people.who(request), request, response)
     else:
         people.sign_out(request, response)
     return dict(ok=True)
@@ -607,7 +621,7 @@ def more(name: str, request: Request):
         go = len(fresh(d)) < MOST and d.get("pool") != []
         if go and not room():
             raise HTTPException(429, "Today's limit for new searches is reached. Please try again tomorrow.")
-        d.update(want=MOST, note="", tries=0, started=time.time(), **(dict(status="running", step="Looking for more") if go else {}))
+        d.update(want=MOST, note="", tries=0, started=time.time(), **(dict(status="running", step="Looking for more", updated=time.time()) if go else {}))
         save(name, d)
     if go:
         start(name)
@@ -617,12 +631,17 @@ def more(name: str, request: Request):
 @app.post("/changes/{name}/flag")
 def flag(name: str, f: Flag, request: Request):
     p = people.who(request)
-    who = hashlib.sha256(f"{name} {p['id'] if p['email'] else p['address']}".encode()).hexdigest()[:16]
+    if people.too_many(p):
+        raise HTTPException(429, "That is a lot for one day. Please come back tomorrow.")
+    # "v" is a visitor without an account. We keep those to look at, but they hide nothing: one person could be many
+    who = "v" * (not p["email"]) + hashlib.sha256(f"{name} {p['id'] if p['email'] else p['address']}".encode()).hexdigest()[:16]
     with lock:
         d = find(name)
+        if d["status"] == "running":  # another copy is writing this file
+            raise HTTPException(409, "Please wait until the search is done.")
         if f.place not in [p["place"] for p in d["places"]]:
             raise HTTPException(404, "No such place.")
-        d["flags"][f.place] = sorted({*d["flags"].get(f.place, []), who})
+        d["flags"][f.place] = sorted({*d["flags"].get(f.place, []), who})[:50]  # accounts first
         save(name, d)
     return dict(ok=True)
 

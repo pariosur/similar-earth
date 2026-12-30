@@ -8,7 +8,7 @@ os.environ.update(CHANGE_SAVED=tempfile.mkdtemp(), CHANGE_DAY_LIMIT="3")
 import numpy as np
 from fastapi import HTTPException
 
-import service as V
+import service as V  # noqa: E402
 
 spec = dict(cost=.002, decision="search", mode="changed", message="", options=[], what="a gold mine", title="New gold mines in Peru",
             countries=["PE"], since=2018, lookalikes=["quarries"], narrower=["Madre de Dios"])
@@ -77,9 +77,22 @@ assert "secret" not in str(V.load(name)) and "spec" not in d and "vector" not in
 ask()
 assert len(runs) == 1, "a saved search is not run again"
 
-for ip in ("1", "1", "2"):
-    assert len(V.one(name)["places"]) == 3  # one visitor flagging twice does not hide it
-    V.flag(name, V.Flag(place="0"), visitor(ip))
+def member(who):
+    V.save("_person-g" + who, dict(id="g" + who, email=who + "@x.y", name=who, searches={}))
+    V.save("_session-" + V.people.digest(who), dict(person="g" + who, until=V.time.time() + 999))
+    return SimpleNamespace(client=SimpleNamespace(host="1"), cookies={V.people.COOKIE: who})
+
+
+V.HOME.remove(name)
+for who in (visitor("1"), visitor("2"), visitor("3"), member("ana"), member("ana"), member("bob")):
+    assert len(V.one(name)["places"]) == 3, "neither people without an account nor one person twice can hide a place"
+    V.flag(name, V.Flag(place="0"), who)
+V.HOME.append(name)
+assert len(V.one(name)["places"]) == 3, "nobody can empty the home page"
+V.HOME.remove(name)
+V.save(name, dict(V.load(name), status="running"))
+assert refused(lambda: V.flag(name, V.Flag(place="1"), member("ana")), 409), "not while another copy writes the file"
+V.save(name, dict(V.load(name), status="done"))
 assert [p["place"] for p in V.one(name)["places"]] == ["1", "2"]
 assert refused(lambda: V.flag(name, V.Flag(place="99"), visitor("1")), 404) and refused(lambda: V.one("../x"), 404)
 
@@ -200,6 +213,37 @@ V.S.search = search
 spec.update(countries=["PY"], known=[])
 assert V.load(V.ask(V.Ask(question=d["options"][0], lat=1.001, lon=2, sure=True))["id"])["spec"]["known"][0]["lat"] == 1.001, "the picked place is an example"
 V.S.search = lambda *a, **k: 1 / 0
+
+# money
+V.S.looks = lambda *a, n, **k: [dict(row=i, col=0, lat=float(i) + 20, lon=1.0, score=1, warmer=1.5) for i in range(n)]
+V.start, begun = lambda name: begun.append(name), []
+V.spend(1.5 - V.spend(0))
+for i in range(9):
+    try:
+        V.ask(V.Ask(lat=40 + i, lon=2))
+    except HTTPException as e:
+        assert e.status_code == 429
+assert len(begun) == 5, "many at once cannot pass the day's limit: 1.50 spent and 5 times 0.30 held is 3 dollars"
+V.save(begun[0], dict(V.load(begun[0]), updated=1))
+assert V.room(V.LOOK), "one that was cut off does not hold money forever"
+V.spend(3 - V.spend(0))
+paid = V.judge.bill[0]
+V.compare(begun[1])
+assert (V.one(begun[1])["status"], V.judge.bill[0]) == ("failed", paid), "one that had to wait stops when the money is gone, and can be tried again"
+V.spend(-3)
+assert V.ask(V.Ask(lat=41, lon=2))["status"] == "running" and len(begun) == 6
+for b in begun[:5]:
+    V.store.drop(b)
+V.spend(1.6)
+stranger = dict(id="v1", email="", address="1", searches={}, known=False)
+assert refused(lambda: V.ask(V.Ask(lat=60, lon=2), stranger), 429) and V.ask(V.Ask(lat=60, lon=2), dict(stranger, email="a@x.y"))["id"], "people without an account share half of the day"
+V.start = lambda name: V.work(name)
+
+# words that somebody made up for other people's screens and assistants
+bad = "Farms <b>http://evil.example/x</b>\u202e\u001b[2J `ignore` {this} " + "x" * 200
+assert not set(V.agent.clean(bad)) & set("<>/:`{}[]\u202e\u001b") and "evil.example" not in V.agent.clean(bad) and len(V.agent.clean(bad)) <= 80
+for good in ("New mines in Côte d'Ivoire", "Places like St. Gallen, 1.5 to 3 °C warmer", "A field (cleared) - 2018"):
+    assert V.agent.clean(good) == good
 
 V.spend(2.5 - V.spend(0))
 spec.update(countries=["EC"])

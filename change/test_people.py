@@ -109,6 +109,29 @@ assert phone.me()["email"] == ""
 ana(V.sign_out, forget=True)
 assert not any(f.startswith("_person-g") for f in os.listdir(V.SAVED)) and V.load(a), "the account is gone, the public search stays"
 
+# deleting the account must not give three more, or let an old cookie in
+eve = Browser("20")
+eve(V.sign_in, V.SignIn(credential="eve"))
+stolen, made = eve.cookie, 0
+for _ in range(4):
+    for _ in range(3):
+        r = eve.new()
+        made += "id" in r
+        if "id" in r:
+            end(r["id"])
+    eve(V.sign_out, forget=True)
+    eve(V.sign_in, V.SignIn(credential="eve"))
+assert made == 6, made
+spy = Browser("21")
+spy.cookie = stolen
+# the session file of another device, which deleting the account does not find
+V.save("_session-" + P.digest(stolen), dict(person="g" + P.digest("eve")[:24], born="before", until=V.time.time() + 999))
+assert spy.me()["email"] == "" and eve.me()["email"], "a cookie from before does not open the new account"
+who = P.who(SimpleNamespace(client=SimpleNamespace(host="20"), cookies={P.COOKIE: eve.cookie}))
+eve(V.sign_out, forget=True)
+P.remember(who, a, new=True)
+assert not V.load("_person-" + who["id"]), "a slow search does not bring a deleted account back"
+
 P.ASKS, bot = 5, Browser("66")
 codes = [refused(lambda: bot(V.asked, V.Ask(question="ab")), 429) for _ in range(7)]
 assert codes == [False] * 5 + [True] * 2, "nobody can use up the day for everyone"
@@ -131,6 +154,8 @@ os.environ["K_SERVICE"] = "x"
 assert P.address(SimpleNamespace(headers={"x-forwarded-for": "1.1.1.1, 2.2.2.2"})) == "2.2.2.2", "a made-up address in front does not count"
 assert P.address(SimpleNamespace(headers={"x-forwarded-for": "2.2.2.2,66.102.8.34"})) == "2.2.2.2", "through Firebase Hosting"
 assert P.address(SimpleNamespace(headers={"x-forwarded-for": "1.1.1.1, 66.102.8.34, 2.2.2.2"})) == "2.2.2.2", "nobody can pretend to come through it"
+home = [P.address(SimpleNamespace(headers={"x-forwarded-for": x})) for x in ("2001:db8:1:2::1", "2001:db8:1:2:ffff::9", "2001:db8:1:3::1", "::ffff:2.2.2.2")]
+assert home[0] == home[1] != home[2] and home[3] == "2.2.2.2", "one home has billions of IPv6 addresses, and counts once"
 V.people.load.__globals__["DISK"] = "x"
 V.save("kept", dict(status="done"))
 os.remove(f"{V.SAVED}/kept.json")

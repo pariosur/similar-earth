@@ -1,9 +1,11 @@
 """Ask Gemini what changed at a place, from Sentinel-2 pictures. Answers and pictures are cached under data/judge/.
 Pictures: Copernicus Sentinel-2 L2A from the Microsoft Planetary Computer, clearest May to September scene of each year."""
 import base64
+import hashlib
 import io
 import json
 import os
+import re
 import threading
 import time
 import urllib.error
@@ -138,7 +140,8 @@ def judge(lon, lat, what, a=2018, b=2024, ask=ASK, tag="", schema=SCHEMA, near=F
 def _judge(lon, lat, what, a, b, ask, tag, schema, near):
     if (a, b) != (2018, 2024) or ask != ASK:  # the first answers were saved without their years
         tag = f"{tag}{a}-{b}_"
-    f = f"{ROOT}answer_{MODEL}_{tag}{what.replace(' ', '-')}_{lon:.4f}_{lat:.4f}.json"
+    short = what.replace(" ", "-") if re.fullmatch(r"[ -.0-~]{1,100}", what) else hashlib.md5(what.encode()).hexdigest()  # no slash, and not too long for a file name
+    f = f"{ROOT}answer_{MODEL}_{tag}{short}_{lon:.4f}_{lat:.4f}.json"
     if os.path.exists(f):
         return json.load(open(f))
     parts = []
