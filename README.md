@@ -15,6 +15,7 @@ The yellow box is the square of land the search found, 320 meters wide.
 These open at once and need no account:
 
 - [New gold mines in Peru](https://similar.earth/?s=gold-mine-pe)
+- [New lithium ponds in Argentina](https://similar.earth/?s=lithium-evaporation-pond-that-was-natural-salt-flat-in-2018-puna-de-atacama-ar)
 - [New reservoirs in Turkey](https://similar.earth/?s=newly-flooded-reservoir-behind-a-dam-tr)
 - [New solar farms in Andalusia since 2023](https://similar.earth/?s=solar-farm-andalusia-es-since-2023)
 - [Places like the rice terraces of Bali](https://similar.earth/?s=like-sidemen-valley-terraces-bali-35f98e99), the second kind of search: it finds places that look alike today
@@ -68,13 +69,13 @@ Every test, with the ones that failed, is in the [build plan](poc/change-search/
 
 ## Use it from an AI assistant
 
-Similar Earth is also an MCP server, so Claude, ChatGPT and other assistants can read the saved searches and look at the pictures. Add this address and sign in with Google. The [connector page](https://similar.earth/?connect) has the steps for each app.
+Similar Earth is also an MCP server, so Claude, ChatGPT and other assistants can open the saved searches, look at the pictures and start new searches. Add this address and sign in with Google. The [connector page](https://similar.earth/?connect) has the steps for each app.
 
 ```
 https://similar.earth/mcp
 ```
 
-It cannot start new searches yet. We keep the questions people ask through it, to learn what they need.
+Your assistant first tells you what a new search will look for, and starts it when you agree. New searches count towards the same 3 a day as on the site. We keep the questions people ask through it, to learn what they need.
 
 ## Run your own copy
 
@@ -120,7 +121,7 @@ cd frontend && npm ci && npm run dev        # in a second terminal
 
 | | About |
 |---|---|
-| One new search | 12 to 26 cents in our December 2026 tests, most of it Gemini. The price of the model we use doubles on January 1, 2027 |
+| One new search | 25 to 60 cents at the Gemini prices of January 2027, which are twice those of December 2026 |
 | Opening a saved search | Almost nothing |
 | Storing the whole world in BigQuery | $3 a month for 134 GB |
 | Loading the whole world | $15 of BigQuery, once |

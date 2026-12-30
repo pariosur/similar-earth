@@ -66,7 +66,7 @@ LEFT = 120, 70, 45, 20  # seconds: a whole search, and at least this much left i
 DATED = 2019  # the first pictures are from the summer of 2018, so "since 2019" needs no date check
 EACH = 3  # places from one country when the area is big, or a worldwide search shows only India
 HOME = ["cleared-field-or-pasture-that-was-dense-rainforest-in-2018-amazon", "barren-or-shrubby-burn-scar-that-was-dense-forest-in-2018-california-us",
-        "newly-flooded-reservoir-behind-a-dam-tr", "gold-mine-pe", "new-residential-neighborhood-built-on-desert-sand-eg",
+        "newly-flooded-reservoir-behind-a-dam-tr", "gold-mine-pe", "lithium-evaporation-pond-that-was-natural-salt-flat-in-2018-puna-de-atacama-ar",
         "solar-farm-andalusia-es-since-2023", "solar-farm-world", "greenhouse-ma",
         "like-finney-county-kansas-6a831213", "glaciers", "like-glen-coe-scottish-highlands-5f770373", "volcanic-terrain",
         "like-chianti-hills-near-greve-tuscany-ae9da89b", "sugarcane", "like-deadvlei-surrounding-dunes-1fef147e", "avocado"]
@@ -449,14 +449,19 @@ def begin_search(spec, sure=True, who=None):
 @app.post("/changes")
 def asked(q: Ask, request: Request, response: Response):
     who = people.who(request)
+    out = answer(q, who)
+    if "id" in out and not who["known"] and load("_person-" + who["id"]):  # their first new search, so now they get a cookie
+        people.session(who["id"], request, response)
+    return out
+
+
+def answer(q, who):
+    """Every question goes through here, from the page and from connected apps, so the limits are the same."""
     if people.too_many(who):
         raise HTTPException(429, "That is a lot of questions for one day. Please come back tomorrow. Saved searches still work.")
     out = ask(q, who)
-    if "id" in out:
-        if who["known"]:
-            people.remember(who, out["id"])
-        elif load("_person-" + who["id"]):  # their first new search, so now they get a cookie
-            people.session(who["id"], request, response)
+    if "id" in out and who["known"]:
+        people.remember(who, out["id"])
     return out
 
 
@@ -663,7 +668,7 @@ def flag(name: str, f: Flag, request: Request):
     return dict(ok=True)
 
 
-mcp, routes = connector.connect(saved, one, picture)
+mcp, routes = connector.connect(saved, one, picture, lambda who, **q: answer(Ask(**q), who))
 app.router.routes.extend(routes)
 
 

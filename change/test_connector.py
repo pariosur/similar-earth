@@ -89,7 +89,7 @@ assert to.startswith(BACK + "?") and "state=s1" in to
 code = parse_qs(urlsplit(to).query)["code"][0]
 got = trade(app, code).json()
 key = got["access_token"]
-assert {t["name"] for t in rpc(key, "tools/list").json()["result"]["tools"]} == {"list_searches", "get_search", "see_place"}
+assert {t["name"] for t in rpc(key, "tools/list").json()["result"]["tools"]} == {"list_searches", "plan_search", "start_search", "get_search", "see_place"}
 listed = str(call(key, "list_searches", question="gold mines near rivers"))
 assert "New gold mines in Peru" in listed and "Busy" not in listed
 text = call(key, "get_search", id="gold-mine-pe")["content"][0]["text"]
@@ -97,12 +97,73 @@ d = json.loads(text)
 assert [p.get("looks_older_than_asked") for p in d["places"]] == [None, True] and "70%" in d["dates"] and "mistakes" in d["warning"]
 assert "SECRET" not in text, "never the question as it was typed on the site"
 assert [x["type"] for x in call(key, "see_place", id="gold-mine-pe", place="77")["content"]] == ["text", "image", "text", "image", "text", "text"]
-for name, a, why in (("get_search", dict(id="nope"), "No such search"), ("get_search", dict(id="../_spent"), "No such search"), ("get_search", dict(id="busy"), "not finished"),
+for name, a, why in (("get_search", dict(id="nope"), "No such search"), ("get_search", dict(id="../_spent"), "No such search"), ("see_place", dict(id="busy", place="77"), "not finished"),
                      ("see_place", dict(id="gold-mine-pe", place="99"), "No such picture"), ("list_searches", {}, "question")):
     r = call(key, name, **a)
     assert r["isError"] and why in str(r["content"]), (name, a, r)
 kept = V.load("_asked-gana")["asked"]
 assert kept[0]["question"] == "gold mines near rivers" and kept[0]["app"] == "Claude" and kept[1]["search"] == "gold-mine-pe"
+
+# new searches. Nothing here calls Gemini or starts a real one
+C, started = V.connector, []
+C.WAIT, V.start = 3, started.append
+say_back = dict(decision="search", mode="changed", message="", options=[], cost=0, known=[], region="", since=2018, narrower=["Only big ones"])
+heard = lambda what="a solar farm", **x: setattr(V.agent, "understand", lambda q, *_: dict(say_back, what=what, countries=["CL"], title="New: " + what, **x))  # noqa: E731
+put = lambda id, **x: V.save(id, dict(V.load(id), **x))  # noqa: E731
+tool = lambda name, k=None, **a: json.loads(call(k or key, name, **a)["content"][0]["text"])  # noqa: E731
+left = lambda: requests.get(SITE + "/me", cookies=cookie("ana")).json()["left"]  # noqa: E731
+heard()
+plan = tool("plan_search", question="PRIVATE solar farms in Chile")
+assert plan["status"] == "ready" and plan["will_look_for"] == "A solar farm" and plan["new_searches_left_today"] == 3 and not started, "planning starts nothing"
+new = tool("start_search", go=plan["go"])
+assert new["status"] == "running" and started == [new["id"]] and left() == 2 and "PRIVATE" not in str(new), "one search, and the page counts it too"
+assert tool("start_search", go=plan["go"])["status"] == "running" and len(started) == 1 and left() == 2, "asking twice starts it once"
+heard("a dam")
+dam = tool("plan_search", question="dams in Chile")["go"]
+assert "still running" in tool("start_search", go=dam)["message"], "one at a time"
+t0 = time.time()
+assert tool("get_search", id=new["id"])["status"] == "running" and 2 < time.time() - t0 < 6, "it waits a little"
+threading.Timer(1, lambda: put(new["id"], status="done", places=[place])).start()
+done = tool("get_search", id=new["id"])
+assert done["status"] == "done" and len(done["places"]) == 1, "and answers when it is done"
+put("busy", status="running", updated=time.time())
+C.WAITERS, t0 = 0, time.time()
+assert tool("get_search", id="busy")["status"] == "running" and time.time() - t0 < 1, "too many are waiting already, so nobody else holds a request"
+C.WAITERS = 20
+put("busy", updated=time.time() - 7200)
+assert tool("get_search", id="busy")["status"] == "failed", "one that died does not look like it is running forever"
+heard()
+assert tool("plan_search", question="solar farms in Chile again")["id"] == new["id"], "a search that exists is free"
+two = tool("start_search", go=dam)["id"]
+put(two, status="none", note="No real examples were found.")
+assert tool("get_search", id=two) == dict(id=two, title="New: a dam", link=f"{SITE}/?s={two}", status="found_nothing", message="No real examples were found.") and left() == 2, "nothing found does not count"
+for what in ("a port", "a road"):
+    heard(what)
+    put(tool("start_search", go=tool("plan_search", question=what)["go"])["id"], status="done", places=[place])
+heard("a mall")
+mall = tool("plan_search", question="malls")
+assert mall["new_searches_left_today"] == 0 and "used your 3" in tool("start_search", go=mall["go"])["message"], "three a day"
+n = len(started)
+V.agent.understand = lambda q, *_: dict(say_back, decision="ask", message="Where?", options=["Chile"])
+assert tool("plan_search", question="new things")["ask_the_user"] == "Where?"
+V.agent.understand = lambda q, *_: dict(say_back, decision="refuse", message="Not that.")
+assert tool("plan_search", question="find my neighbor") == dict(status="refused", message="Not that.")
+V.agent.understand = lambda q, *_: 1 / 0
+assert "taking too long" in str(call(key, "plan_search", question="new roads"))
+for name, a, why in (("start_search", dict(go="nope"), "type your search again"), ("start_search", dict(go="../_person-gana"), "type your search again"), ("start_search", dict(go=""), "go"),
+                     ("plan_search", dict(question="x"), "question"), ("plan_search", dict(question="x" * 501), "question")):
+    got_back = call(key, name, **a)
+    assert got_back["isError"] and why in str(got_back["content"]), (name, a, got_back)
+other_key = trade(app, code_for(app, "bob")).json()["access_token"]
+V.save("_spent_" + P.today() + "_x", dict(dollars=V.DAY_LIMIT))
+assert "Today's limit" in str(call(other_key, "start_search", go=mall["go"])), "no money left today"
+assert "Today's limit" in str(call(other_key, "plan_search", question="new roads"))
+V.store.drop("_spent_" + P.today() + "_x")
+P.ASKS = 0
+assert "lot of questions" in str(call(other_key, "plan_search", question="new roads")), "the same limit on questions as the page"
+P.ASKS = 40
+assert len(started) == n, "none of those started anything"
+assert [x["question"] for x in V.load("_asked-gana")["asked"] if x["tool"] == "plan_search"][0] == "PRIVATE solar farms in Chile"
 
 # the ways it should not
 assert say(id).status_code == 404, "a request is answered once"
