@@ -247,6 +247,7 @@ async def begin(_):
     for d in everything():  # searches cut off by a restart
         if d["status"] == "running" and not QUEUE:
             start(d["id"])
+    quick.submit(names.near, 0, 0)  # reads the town names, or the first visitor waits 2 seconds for them
     yield
 
 

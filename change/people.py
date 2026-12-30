@@ -3,6 +3,7 @@
 A visitor gets a cookie with their first new search. Signing in with Google moves that search into their account.
 We keep the account id, email and name, and the list of their searches. Never the words they typed."""
 import hashlib
+import ipaddress
 import os
 import secrets
 import time
@@ -13,7 +14,11 @@ CLIENT = os.environ.get("CHANGE_GOOGLE_CLIENT", "850854650458-sbmhfs6o3r8c0tn9n1
 FREE = int(os.environ.get("CHANGE_FREE", 1))  # new searches without an account, ever
 DAILY = int(os.environ.get("CHANGE_DAILY", 3))  # new searches a day with one
 ASKS = int(os.environ.get("CHANGE_ASKS", 40))  # questions a day from one person or address, also the free ones. Each costs us up to a few cents
-PROXY = os.environ.get("CHANGE_PROXY", "")  # address of our own server when similar.earth passes visitors on from there. It adds their address before its own
+# Google's own servers, not the ones it rents out. Firebase Hosting calls us from there. From https://www.gstatic.com/ipranges/goog.json
+GOOGLE = [ipaddress.ip_network(x) for x in (
+    "35.191.0.0/16 64.233.160.0/19 66.102.0.0/20 66.249.64.0/19 72.14.192.0/18 74.125.0.0/16 108.177.0.0/17 142.250.0.0/15 172.217.0.0/16 "
+    "172.253.0.0/16 173.194.0.0/16 192.178.0.0/15 209.85.128.0/17 216.58.192.0/19 216.239.32.0/19 "
+    "2001:4860::/32 2404:6800::/32 2607:f8b0::/32 2800:3f0::/32 2a00:1450::/32 2c0f:fb50::/32").split()]
 COOKIE, KEEP = "__session", 90 * 86400  # the only cookie Firebase Hosting lets through, and seconds until they have to sign in again
 seen = {}  # ponytail: searches and questions today by network address, in memory. Old days go when it restarts. Move to Firestore if Cloud Run runs more than one copy
 
@@ -26,11 +31,19 @@ def today():
     return time.strftime("%Y-%m-%d", time.gmtime())
 
 
+def google_server(x):
+    try:
+        return any(ipaddress.ip_address(x) in n for n in GOOGLE)
+    except ValueError:
+        return False
+
+
 def address(request):
-    """On Cloud Run, Google adds the real address at the end of this header. Anything before it was sent by the visitor and can be made up."""
+    """On Cloud Run, Google adds the address that called us at the end of this header. Anything before it can be made up by the visitor,
+    unless Firebase Hosting called us: it throws away what the visitor sent, and puts the real address before its own."""
     if "K_SERVICE" in os.environ:
         seen = [x.strip() for x in request.headers.get("x-forwarded-for", "").split(",")]
-        return seen[-2] if len(seen) > 1 and seen[-1] == PROXY else seen[-1]
+        return seen[-2] if len(seen) > 1 and google_server(seen[-1]) else seen[-1]
     return request.client.host
 
 
