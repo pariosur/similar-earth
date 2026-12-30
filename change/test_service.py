@@ -39,7 +39,7 @@ V.agent.understand = lambda q, saved, looks: dict(spec)
 V.agent.examples, V.S.search = examples, search
 V.names.near = lambda lat, *_: dict(name="Near X", region=f"R{lat}", country="C")
 V.start = lambda name: V.work(name)  # at once, not in a thread
-ask, visitor = lambda: V.ask(V.Ask(question="secret words", sure=True)), lambda ip: SimpleNamespace(client=SimpleNamespace(host=ip))
+ask, visitor = lambda: V.ask(V.Ask(question="secret words", sure=True)), lambda ip: SimpleNamespace(client=SimpleNamespace(host=ip), cookies={})
 
 
 def refused(f, code):

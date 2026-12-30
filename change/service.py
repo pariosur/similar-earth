@@ -10,19 +10,22 @@ GET  /changes                          finished searches, for the home page
 GET  /changes/ID                       the step it is at and the places so far
 GET  /old/UUID                         a map from the first version of the app, as a search
 GET  /near?lat=1&lon=2, /find?q=Cusco  the town at a point, and the point of a town
+GET, POST, DELETE /me                  their searches and how many are left, sign in, and sign out. DELETE /me?forget=true deletes the account
 POST /changes/ID/more                  up to 20 places instead of 10
 POST /changes/ID/flag {"place": "..."} "this is not one"
 GET  /changes/ID/PLACE/2018.jpg        a picture of one of its places, any year from 2018 to 2025. e0 is its first example, e1 the next
 
 ponytail: one process, searches saved as files in SAVED, work done in threads. On Cloud Run, load(), save() and the pictures
-move to Firestore and Cloud Storage, and start() makes a Cloud Task. There is no sign-in yet, so do not put it online.
+move to Firestore and Cloud Storage, and start() makes a Cloud Task. Behind a proxy, uvicorn must be told to trust its
+address header, or every visitor counts as one address.
+
+One new search is free, then people sign in with Google. See people.py. Set CHANGE_GOOGLE_CLIENT to the client id.
 """
 import hashlib
 import io
 import json
 import os
 import re
-import threading
 import time
 import urllib.request
 import uuid
@@ -38,8 +41,9 @@ import agent
 import featured
 import judge
 import names
+import people
+from store import SAVED, everything, load, lock, save  # noqa: F401
 
-SAVED = os.environ.get("CHANGE_SAVED", S.HERE + "/data/searches")
 TABLE = os.environ.get("CHANGE_TABLE", "change.world")
 DAY_LIMIT = float(os.environ.get("CHANGE_DAY_LIMIT", 5))  # dollars
 HOLD = 0.65  # kept free for each running search, the most one should cost
@@ -58,30 +62,9 @@ HOME = ["newly-flooded-reservoir-behind-a-dam-tr", "gold-mine-pe", "new-resident
 FLAGS = 2  # different visitors before a place is hidden
 judge.MAX_DOLLARS = float("inf")  # that cap is per process. Here a search makes at most 120 checks and the day has a limit
 POOL, BATCH, SLOW = 36, 12, 25  # "looks like": places to compare with the example at most, at once, and seconds to wait for them
-lock, jobs = threading.RLock(), ThreadPoolExecutor(2)
+jobs = ThreadPoolExecutor(2)
 MAPS = os.environ.get("CHANGE_MAPS", "http://localhost:8080/api/maps/")  # maps people made in the first version of the app
 quick = ThreadPoolExecutor(4)  # "looks like" takes seconds, so it must not wait behind two long searches
-os.makedirs(SAVED, exist_ok=True)
-
-
-def load(name):
-    try:
-        with open(f"{SAVED}/{name}.json") as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return None
-
-
-def save(name, doc):
-    with lock:
-        with open(f"{SAVED}/{name}.json.part", "w") as f:
-            json.dump(doc, f, ensure_ascii=False)
-        os.replace(f"{SAVED}/{name}.json.part", f"{SAVED}/{name}.json")
-
-
-def everything():
-    names = (f[:-5] for f in os.listdir(SAVED) if f.endswith(".json") and not f.startswith("_"))
-    return [d for d in map(load, names) if d]
 
 
 def spend(dollars):
@@ -336,8 +319,9 @@ def old_map(map_id: uuid.UUID):
     return looks_any(f"map-{map_id}", m["title"][:100], pins)
 
 
-def begin_search(spec, sure=True):
-    """Shows the saved search for this change, area and start year, or starts it. If not sure, it first says what it would look for."""
+def begin_search(spec, sure=True, who=None):
+    """Shows the saved search for this change, area and start year, or starts it. If not sure, it first says what it would look for.
+    who: the person, so that their limits count."""
     spec["since"] = spec["since"] if spec["since"] > DATED else agent.BEFORE
     base = name_of(spec["what"], spec["countries"], spec.get("region", ""))
     late = spec["since"] > DATED
@@ -351,29 +335,45 @@ def begin_search(spec, sure=True):
         if not sure:
             save(f"_draft-{name}", spec)
             return dict(status="confirm", go=name, title=spec["title"] + f" since {spec['since']}" * late, message=spec["what"][:1].upper() + spec["what"][1:], options=spec["narrower"][:3])
+        if who and (no := people.stop(who)):
+            save(f"_draft-{name}", spec)  # so it can start as soon as they are signed in
+            return dict(no, go=name)
         # the same search from another year has the same examples, and its picture checks are already paid for
         twin = next((o["examples"] for o in everything() if o["id"].split("-since-")[0] == base and o["examples"]), [])
         d = dict(id=name, status="running", step="Starting", title=spec["title"] + f" since {spec['since']}" * late, what=spec["what"],
                  countries=spec["countries"], since=spec["since"], note="", spec=spec, examples=twin, places=[], want=FIRST, flags={}, started=time.time(), updated=time.time())
         save(name, d)
+        if who:
+            people.remember(who, name, new=True)
     start(name)
     return public(d)
 
 
 @app.post("/changes")
-def ask(q: Ask):
+def asked(q: Ask, request: Request, response: Response):
+    who = people.who(request)
+    out = ask(q, who)
+    if "id" in out:
+        if who["known"]:
+            people.remember(who, out["id"])
+        elif load("_person-" + who["id"]):  # their first new search, so now they get a cookie
+            people.session(who["id"], request, response)
+    return out
+
+
+def ask(q, who=None):
     if spend(0) >= DAY_LIMIT:
         raise HTTPException(429, "Today's limit for new searches is reached. Saved searches still work.")
     if q.go:
         spec = load(f"_draft-{q.go}") if re.fullmatch(r"[a-z0-9-]+", q.go) else None
         if not spec:
             raise HTTPException(404, "Please type your search again.")
-        return begin_search(spec)
+        return begin_search(spec, who=who)
     if q.of:
         d = find(q.of)
         if d.get("mode") == "looks":
             raise HTTPException(422, "Only changes have a start year.")
-        return begin_search(dict(d["spec"], since=q.since))
+        return begin_search(dict(d["spec"], since=q.since), who=who)
     question, point = q.question.strip(), q.lat is not None and q.lon is not None
     if point and q.changed:
         new = agent.whats_new(q.lat, q.lon)
@@ -408,7 +408,7 @@ def ask(q: Ask):
         return looks(best, spec["title"], spec["countries"], spec["without"], how, spec["min_c"], spec["max_c"], spec["by_min"], spec["by_max"])
     if point:  # the place they picked is one of the examples, and it is checked like the others
         spec["known"].insert(0, dict(name=names.near(q.lat, q.lon)["name"], lat=q.lat, lon=q.lon, half=(160, 160)))
-    return begin_search(spec, q.sure)
+    return begin_search(spec, q.sure, who)
 
 
 def find(name):
@@ -418,11 +418,50 @@ def find(name):
     return d
 
 
+def tile(d):
+    return dict(id=d["id"], mode=d.get("mode", "changed"), status=d["status"], title=d["title"], since=d["since"], places=len(fresh(d)),
+                cover=d["places"][0]["place"] if d["places"] else "", home=HOME.index(d["id"]) if d["id"] in HOME else None, updated=d["updated"])
+
+
+class SignIn(BaseModel):
+    credential: str = Field(max_length=5000)
+
+
+def about(p):
+    return dict(client=people.CLIENT, email=p["email"], name=p["name"], left=people.left(p), daily=people.DAILY, searches=[tile(d) for d, _ in people.mine(p)])
+
+
+@app.get("/me")
+def me(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return about(people.who(request))
+
+
+@app.post("/me")
+def sign_in(q: SignIn, request: Request, response: Response):
+    if not people.CLIENT:
+        raise HTTPException(503, "Sign in is not set up yet.")
+    try:
+        people.sign_in(q.credential, people.who(request), request, response)
+    except Exception as e:
+        print("sign in failed:", type(e).__name__, flush=True)  # never the credential
+        raise HTTPException(401, "Google could not confirm who you are. Please try again.")
+    return dict(ok=True)
+
+
+@app.delete("/me")
+def sign_out(request: Request, response: Response, forget: bool = False):
+    if forget:
+        people.forget(people.who(request), request, response)
+    else:
+        people.sign_out(request, response)
+    return dict(ok=True)
+
+
 @app.get("/changes")
 def saved():
     done = sorted((d for d in everything() if d["status"] == "done"), key=lambda d: -d["updated"])
-    return [dict(id=d["id"], mode=d.get("mode", "changed"), title=d["title"], since=d["since"], places=len(fresh(d)), cover=d["places"][0]["place"], home=HOME.index(d["id"]) if d["id"] in HOME else None, updated=d["updated"])
-            for d in done if fresh(d) and (d["id"] in HOME or d["id"] not in featured.TITLES and not d["id"].startswith("map-"))]
+    return [tile(d) for d in done if fresh(d) and (d["id"] in HOME or d["id"] not in featured.TITLES and not d["id"].startswith("map-"))]
 
 
 @app.get("/changes/{name}")
@@ -478,7 +517,8 @@ def more(name: str):
 
 @app.post("/changes/{name}/flag")
 def flag(name: str, f: Flag, request: Request):
-    who = hashlib.sha256(f"{name} {request.client.host}".encode()).hexdigest()[:16]  # ponytail: use the account once there is sign-in
+    p = people.who(request)
+    who = hashlib.sha256(f"{name} {p['id'] if p['email'] else p['address']}".encode()).hexdigest()[:16]
     with lock:
         d = find(name)
         if f.place not in [p["place"] for p in d["places"]]:

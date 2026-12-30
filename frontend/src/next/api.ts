@@ -34,6 +34,7 @@ export interface Search {
 export interface Saved {
   id: string
   mode: 'changed' | 'looks'
+  status: Search['status']
   title: string
   places: number
   since: number
@@ -44,7 +45,7 @@ export interface Saved {
 
 /** The agent did not search. It asks something back, says what it is about to look for, or says why it cannot. */
 export interface Reply {
-  status: 'ask' | 'refuse' | 'confirm'
+  status: 'ask' | 'refuse' | 'confirm' | 'signin'
   title?: string
   /** Send this back to start the search. */
   go?: string
@@ -54,9 +55,9 @@ export interface Reply {
   lon?: number
 }
 
-async function call<T>(path: string, body?: object): Promise<T> {
+async function call<T>(path: string, body?: object, method = 'POST'): Promise<T> {
   const r = await fetch(path, body && {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   }).catch(() => null)
@@ -74,6 +75,37 @@ export const find = (q: string) => call<{ lat?: number; lon?: number }>(`/find?q
 /** A map from the first version of the app, opened as a search. */
 export const oldMap = (id: string) => call<Search>(`/old/${encodeURIComponent(id)}`)
 export const picture = (id: string, place: string, year: number) => `/changes/${id}/${place}/${year}.jpg`
+
+/** The visitor or the signed-in person. */
+export interface Me {
+  /** Google's id for this site. Empty while sign in is not set up. */
+  client: string
+  email: string
+  name: string
+  /** New searches they may still start. */
+  left: number
+  daily: number
+  searches: Saved[]
+}
+export const signIn = (credential: string) => call('/me', { credential }).then(changed)
+export const signOut = (forget = false) => call(`/me?forget=${forget}`, {}, 'DELETE').then(changed)
+const changed = () => void dispatchEvent(new Event('me'))
+
+/** Null until it is known. Asked for again after signing in or out. */
+export function useMe() {
+  const [me, set] = useState<Me | null>(null)
+  useEffect(() => {
+    let live = true
+    const get = () => void call<Me>('/me').then((x) => live && set(x), () => {})
+    get()
+    addEventListener('me', get)
+    return () => {
+      live = false
+      removeEventListener('me', get)
+    }
+  }, [])
+  return me
+}
 
 /** One search, asked for again every 2 seconds while it runs. */
 export function useSearch(id: string) {

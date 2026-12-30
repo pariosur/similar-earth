@@ -1,0 +1,111 @@
+"""Free checks of accounts and limits, with made-up searches and a made-up Google. Run it from the repo root."""
+import os
+import tempfile
+from types import SimpleNamespace
+
+os.environ.update(CHANGE_SAVED=tempfile.mkdtemp(), CHANGE_DAY_LIMIT="1000", CHANGE_GOOGLE_CLIENT="", CHANGE_FREE="1", CHANGE_DAILY="3")
+import service as V  # noqa: E402
+from fastapi import HTTPException, Response  # noqa: E402
+
+P = V.people
+word = [0]
+
+
+def understand(q, saved, looks):
+    return dict(cost=0, decision="search", mode="changed", what=q, title=q, countries=["PE"], since=2018, narrower=[])
+
+
+V.agent.understand, V.start = understand, lambda name: None  # a search stays "running" until end() is called
+
+
+class Browser:
+    """Keeps its cookie, like a real one."""
+    def __init__(self, ip):
+        self.ip, self.cookie = ip, None
+
+    def __call__(self, f, *a, **k):
+        r = Response()
+        cookies = {P.COOKIE: self.cookie} if self.cookie else {}
+        out = f(*a, SimpleNamespace(client=SimpleNamespace(host=self.ip), cookies=cookies, url=SimpleNamespace(hostname="similar.earth")), r, **k)
+        for h in (v.decode() for n, v in r.raw_headers if n == b"set-cookie"):
+            self.cookie = h.split(";")[0].split("=", 1)[1].strip('"') or None
+            assert "HttpOnly" in h and "SameSite=lax" in h and "Secure" in h or not self.cookie, h
+        return out
+
+    def new(self, text=None, **k):
+        word[0] += 1
+        return self(V.asked, V.Ask(question=text or f"thing {word[0]}", sure=True, **k))
+
+    def me(self):
+        return self(V.me)
+
+
+def end(name, status="done"):
+    V.save(name, dict(V.load(name), status=status))
+
+
+def refused(f, code):
+    try:
+        f()
+    except HTTPException as e:
+        return e.status_code == code
+    return False
+
+
+ana = Browser("1")
+assert (ana.me()["left"], ana.me()["searches"], ana.cookie) == (1, [], None), "looking around sets no cookie"
+a = ana.new("a mine")["id"]
+assert ana.cookie and [s["id"] for s in ana.me()["searches"]] == [a]
+assert "still running" in ana.new()["message"], "one at a time"
+end(a, "failed")
+assert ana.me()["left"] == 1, "a search that failed is not counted"
+assert ana.new("a mine")["id"] == a
+end(a)
+assert ana.me()["left"] == 0
+no = ana.new("a dam")
+assert (no["status"], no["go"]) == ("signin", "dam-pe") and not V.load("dam-pe"), "the second one needs an account"
+assert ana.new("a mine")["id"] == a, "a saved search is always free"
+assert ana(V.asked, V.Ask(go="dam-pe"))["status"] == "signin", "saying yes is not a way around it"
+assert ana(V.asked, V.Ask(of=a, since=2021))["status"] == "signin", "and neither is another year"
+
+made = 0
+for _ in range(5):  # a private window each time, from the same address
+    r = Browser("1").new()
+    made += "id" in r
+assert made == 1, "the address had started two: the one that failed and its second try"
+assert "id" in Browser("2").new(), "other addresses are not blocked"
+
+assert refused(lambda: ana(V.sign_in, V.SignIn(credential="x")), 503), "no client id, no sign in"
+P.CLIENT = "ours"
+assert refused(lambda: ana(V.sign_in, V.SignIn(credential="a.b.c")), 401), "the real check turns down a made-up credential"
+P.google = lambda c: dict(sub=c, email=c + "@example.com", name=c.title())
+old = ana.cookie
+ana(V.sign_in, V.SignIn(credential="ana"))
+assert (ana.me()["name"], ana.me()["left"], [s["id"] for s in ana.me()["searches"]]) == ("Ana", 3, [a]), "the free search moves along and is not counted again"
+thief = Browser("9")
+thief.cookie = old
+assert thief.me()["email"] == "" and thief.me()["searches"] == [], "the old cookie is dead"
+assert old not in str(os.listdir(V.SAVED)) and ana.cookie not in str(os.listdir(V.SAVED)), "cookies are not kept readable"
+
+assert ana(V.asked, V.Ask(go="dam-pe"))["id"] == "dam-pe", "what they asked for is still there after signing in"
+end("dam-pe")
+for left in (1, 0):
+    end(ana.new()["id"])
+    assert ana.me()["left"] == left
+assert "tomorrow" in ana.new()["message"]
+phone = Browser("5")
+phone(V.sign_in, V.SignIn(credential="ana"))
+assert phone.me()["left"] == 0 and len(phone.me()["searches"]) == 4, "the same account on another device"
+today, P.today = P.today, lambda: "2999-01-01"
+assert phone.me()["left"] == 3
+P.today = today
+
+assert "email" not in str(V.saved()) + str(V.one(a)) and "example.com" not in str(V.saved()) + str(V.one(a)), "nobody sees who asked"
+gone = phone.cookie
+phone(V.sign_out)
+assert phone.cookie is None and phone.me()["email"] == "" and ana.me()["email"], "signing out on one device leaves the other"
+phone.cookie = gone
+assert phone.me()["email"] == ""
+ana(V.sign_out, forget=True)
+assert not any(f.startswith("_person-g") for f in os.listdir(V.SAVED)) and V.load(a), "the account is gone, the public search stays"
+print("all good")

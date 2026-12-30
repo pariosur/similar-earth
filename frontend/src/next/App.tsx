@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { useIsMobile } from '../hooks/useIsMobile'
-import { ask, find, flag, go, more, oldMap, near, picture, saved, useAddress, useSearch, type Place, type Reply, type Saved, type Search } from './api'
+import { ask, find, flag, go, more, oldMap, near, picture, saved, signOut, useAddress, useMe, useSearch, type Place, type Reply, type Saved, type Search } from './api'
+import { GoogleButton } from './GoogleButton'
 import type { Dot } from './MapView'
 
 const MapView = lazy(() => import('./MapView'))
@@ -59,11 +60,22 @@ const Logo = () => (
   </Link>
 )
 
+/** Everybody's own page: their searches, and signing in or out. */
+const Mine = () => {
+  const me = useMe()
+  return (
+    <Link to="?mine=1" className="flex h-11 flex-none items-center rounded-full px-3 text-[15px] font-semibold hover:bg-white/10">
+      {me?.email ? 'My searches' : 'Sign in'}
+    </Link>
+  )
+}
+
 const Credits = () => (
   <footer className="mt-auto px-5 py-6 text-[13px] leading-relaxed text-soft md:px-8">
     Built on AlphaEarth satellite embeddings by Google and Google DeepMind. Pictures: Copernicus Sentinel-2. Example places: ©{' '}
     <a className="underline" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Place names: GeoNames. Temperatures:
-    Copernicus Climate Change Service, averages for 1991 to 2020.
+    Copernicus Climate Change Service, averages for 1991 to 2020.{' '}
+    <Link to="?privacy=1" className="underline">Privacy</Link>
   </footer>
 )
 
@@ -107,8 +119,19 @@ function useAsk() {
   return { busy, error, reply, send }
 }
 
+function SignInFirst({ message, done }: { message: string; done: () => void }) {
+  const me = useMe()
+  return (
+    <div className="mt-4 rounded-[14px] bg-card p-4 md:p-5">
+      <p className="mb-4 font-semibold">{message}</p>
+      {me && <GoogleButton client={me.client} done={done} />}
+      <p className="mt-4 text-[13px] text-soft">Your search starts as soon as you are signed in. Opening saved searches is always free.</p>
+    </div>
+  )
+}
+
 /** What the agent says back, with buttons when it asks something. */
-function Answer({ error, reply, pick, start }: { error: string; reply: Reply | null; pick: (option: string) => void; start?: (go: string) => void }) {
+function Answer({ error, reply, pick, start }: { error: string; reply: Reply | null; pick: (option: string) => void; start: (go: string) => void }) {
   if (!reply) return error ? <p role="alert" className="mt-4 text-[15px]">{error}</p> : null
   if (reply.status === 'confirm')
     return (
@@ -116,7 +139,7 @@ function Answer({ error, reply, pick, start }: { error: string; reply: Reply | n
         <p className="text-[13px] font-bold tracking-wide text-gold uppercase">Is this right?</p>
         <p className="mt-1 text-lg font-bold">{reply.title}</p>
         <p className="mt-1 text-[15px] text-soft">We will look for: {reply.message}</p>
-        <button className="btn btn-gold mt-4 w-full md:w-auto md:px-8" onClick={() => start?.(reply.go!)}>
+        <button className="btn btn-gold mt-4 w-full md:w-auto md:px-8" onClick={() => start(reply.go!)}>
           Yes, search. About 2 minutes
         </button>
         {reply.options.length > 0 && (
@@ -131,9 +154,10 @@ function Answer({ error, reply, pick, start }: { error: string; reply: Reply | n
             </div>
           </>
         )}
-        <p className="mt-4 text-[13px] text-soft">Not what you meant? Change the words above and search again.</p>
+        <p className="mt-4 text-[13px] text-soft">Not what you meant? Change the words above and search again. The title and the results will be public. Your exact words are not saved.</p>
       </div>
     )
+  if (reply.status === 'signin') return <SignInFirst message={reply.message} done={() => start(reply.go!)} />
   return (
     <div className="mt-4 rounded-[14px] bg-card p-4">
       <p className="font-semibold">{reply.message}</p>
@@ -151,12 +175,18 @@ function Answer({ error, reply, pick, start }: { error: string; reply: Reply | n
 }
 
 /** A saved search. A change shows 2018 on the left half of the picture and 2025 on the right. */
+const STATE = { running: 'Still running', done: 'Nothing to show', none: 'Found nothing', failed: 'Something went wrong' }
+
 function Tile({ x }: { x: Saved }) {
   return (
     <Link to={at(x.id)} className="group flex flex-col">
       <span className="relative block overflow-hidden rounded-xl">
-        <Picture src={picture(x.id, x.cover, LAST)} alt="" className="aspect-[4/3]!" />
-        {x.mode === 'changed' && (
+        {x.cover ? (
+          <Picture src={picture(x.id, x.cover, LAST)} alt="" className="aspect-[4/3]!" />
+        ) : (
+          <span className="flex aspect-[4/3] items-center justify-center bg-card p-3 text-center text-sm text-soft">{STATE[x.status]}</span>
+        )}
+        {x.cover && x.mode === 'changed' && (
           <>
             <span className="absolute inset-0 [clip-path:inset(0_50%_0_0)]">
               <Picture src={picture(x.id, x.cover, first(x))} alt="" className="aspect-[4/3]!" />
@@ -214,8 +244,9 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
   }
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="px-5 pt-4 md:px-8">
+      <header className="flex items-center justify-between px-5 pt-4 md:px-8">
         <Logo />
+        <Mine />
       </header>
       <main className="mx-auto w-full max-w-[1120px] px-5 pt-9 pb-10 md:px-6 md:pt-8">
         <div className="mx-auto max-w-[772px] md:text-center">
@@ -280,6 +311,9 @@ const Page = ({ title, back, children }: { title: string; back: string; children
       <Link to={'?' + new URLSearchParams({ q: title })} aria-label={`Change the search: ${title}`} className="h-11 max-w-[620px] min-w-0 flex-1 truncate rounded-full border border-white/15 bg-card px-4 text-sm leading-[42px]">
         {title}
       </Link>
+      <span className="hidden md:ml-auto md:block">
+        <Mine />
+      </span>
     </header>
     {children}
     <Credits />
@@ -412,7 +446,7 @@ const GRID = 'grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fill,minmax(220px
 
 /** Any start year. 2019 is left out because the first pictures are from the summer of 2018, so it would show the same places. */
 function Since({ d }: { d: Search }) {
-  const { busy, error, send } = useAsk()
+  const { busy, error, reply, send } = useAsk()
   return (
     <div>
       <label className="flex h-11 items-center gap-2 text-[13px] font-semibold">
@@ -421,7 +455,7 @@ function Since({ d }: { d: Search }) {
           {[FIRST, ...YEARS.slice(1)].map((y) => <option key={y} value={y}>{y}</option>)}
         </select>
       </label>
-      {error && <p role="alert" className="text-sm">{error}</p>}
+      <Answer error={error} reply={reply} pick={() => {}} start={(id) => send({ go: id })} />
     </div>
   )
 }
@@ -565,7 +599,7 @@ function MoreLikeThis({ p, changed }: { p: Place; changed: boolean }) {
         {busy ? 'Looking...' : 'More like this'}
       </button>
       <div aria-live="polite" className="order-last w-full empty:hidden">
-        <Answer error={error} reply={reply} pick={(question) => send({ question, lat: reply?.lat, lon: reply?.lon, sure: true })} />
+        <Answer error={error} reply={reply} pick={(question) => send({ question, lat: reply?.lat, lon: reply?.lon, sure: true })} start={(id) => send({ go: id })} />
       </div>
     </>
   )
@@ -737,7 +771,7 @@ function PickPlace({ looks }: { looks: boolean }) {
         </div>
         <div aria-live="polite">
           {busy && <p className="text-sm text-soft">Looking at this spot...</p>}
-          <Answer error={error} reply={reply} pick={(question) => send({ question, lat: reply?.lat, lon: reply?.lon, sure: true })} />
+          <Answer error={error} reply={reply} pick={(question) => send({ question, lat: reply?.lat, lon: reply?.lon, sure: true })} start={(id) => send({ go: id })} />
         </div>
       </div>
     </main>
@@ -758,12 +792,100 @@ function OldMap({ id }: { id: string }) {
   )
 }
 
+const Simple = ({ title, children }: { title: string; children: ReactNode }) => (
+  <div className="flex min-h-dvh flex-col">
+    <header className="px-5 pt-4 md:px-8">
+      <Logo />
+    </header>
+    <main className="mx-auto w-full max-w-[1120px] px-5 pt-8 pb-10 md:px-6">
+      <h1 className="text-[28px] font-bold tracking-tight md:text-[36px]">{title}</h1>
+      {children}
+    </main>
+    <Credits />
+  </div>
+)
+
+function MySearches() {
+  const me = useMe()
+  const [sure, setSure] = useState(false)
+  const [error, setError] = useState('')
+  const leave = (forget: boolean) => signOut(forget).then(() => go(''), (e: Error) => setError(e.message))
+  useEffect(() => {
+    document.title = 'My searches | Similar Earth'
+  }, [])
+  if (!me) return <Simple title="My searches"><p className="mt-4 text-soft">Loading...</p></Simple>
+  return (
+    <Simple title={me.email ? 'My searches' : 'Sign in'}>
+      {me.email ? (
+        <p className="mt-2 text-[15px] text-soft">
+          Signed in as {me.name || me.email}. {me.left} of {me.daily} new searches left today.
+        </p>
+      ) : (
+        <section className="mt-4 max-w-[560px] rounded-[14px] bg-card p-4 md:p-5">
+          <p className="mb-4 text-[15px]">Get {me.daily} new searches a day, and find your searches again on any device.</p>
+          <GoogleButton client={me.client} done={() => {}} />
+          <p className="mt-4 text-[13px] text-soft">
+            We keep your name, email and list of searches, nothing else. <Link to="?privacy=1" className="underline">Privacy</Link>
+          </p>
+        </section>
+      )}
+      {me.searches.length > 0 ? (
+        <>
+          {!me.email && <h2 className="mt-8 text-lg font-bold">Your searches in this browser</h2>}
+          <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">{me.searches.map((x) => <Tile key={x.id} x={x} />)}</div>
+        </>
+      ) : (
+        me.email && <p className="mt-6 text-[15px]">Nothing here yet. Searches you start or ask for will show up here.</p>
+      )}
+      {me.email && (
+        <section className="mt-12 flex flex-wrap items-center gap-3 border-t border-white/10 pt-6">
+          <button className="btn px-6" onClick={() => leave(false)}>Sign out</button>
+          {sure ? (
+            <>
+              <p className="text-[15px]">Delete your account and this list? The searches themselves stay public, without your name.</p>
+              <button className="btn px-6" onClick={() => leave(true)}>Yes, delete my account</button>
+              <button className="btn px-6" onClick={() => setSure(false)}>Keep it</button>
+            </>
+          ) : (
+            <button className="h-11 px-3 text-sm text-soft underline" onClick={() => setSure(true)}>Delete my account</button>
+          )}
+          {error && <p role="alert" className="w-full text-[15px]">{error}</p>}
+        </section>
+      )}
+    </Simple>
+  )
+}
+
+const RULES = [
+  ['What everybody can see', 'Every search has a public page with a title written by AI, the places found and the pictures. It never says who asked, and we do not keep your exact words.'],
+  ['What we send to others', 'Your question goes to Google Gemini, which works out what to look for. The search runs on Google Cloud. If you open a map, your browser loads it from Esri, and the lettering of this site comes from Google Fonts.'],
+  ['If you sign in', 'We keep the account number Google gives us, your name, your email and the list of your searches. We do not get your password. We do not send you email, and we do not sell or share any of this.'],
+  ['Cookies', 'One cookie, set when you start your first new search or sign in. It keeps you signed in for up to 90 days and counts your searches. No ads and no tracking.'],
+  ['Your network address', 'Used for one day to limit how many new searches come from the same place without an account. If you report a wrong place, we keep a scrambled code made from it, so one person cannot report twice.'],
+  ['Deleting', 'Open My searches and press Delete my account. Your name, email and list are removed at once. The searches stay public, because nothing in them says who asked.'],
+]
+
+const Privacy = () => (
+  <Simple title="Privacy">
+    <dl className="mt-6 flex max-w-[680px] flex-col gap-5 text-[15px] leading-relaxed">
+      {RULES.map(([name, text]) => (
+        <div key={name}>
+          <dt className="font-bold">{name}</dt>
+          <dd className="mt-1 text-soft">{text}</dd>
+        </div>
+      ))}
+    </dl>
+  </Simple>
+)
+
 export function App() {
   const a = useAddress()
   const s = a.get('s')
   if (s) return <Found key={s} id={s} place={a.get('p')} map={a.has('map')} />
   const old = a.get('map')
   if (old && old.length > 8) return <OldMap id={old} />
+  if (a.has('mine')) return <MySearches />
+  if (a.has('privacy')) return <Privacy />
   if (a.has('pick')) return <PickPlace looks={a.has('looks')} />
   return <Ask key={a.get('q')} start={a.get('q') ?? ''} looks={a.has('looks')} />
 }

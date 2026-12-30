@@ -1,0 +1,108 @@
+"""Who is asking, which searches are theirs, and how many new ones they may still start.
+
+A visitor gets a cookie with their first new search. Signing in with Google moves that search into their account.
+We keep the account id, email and name, and the list of their searches. Never the words they typed."""
+import hashlib
+import os
+import secrets
+import time
+
+from store import drop, load, lock, save
+
+CLIENT = os.environ.get("CHANGE_GOOGLE_CLIENT", "")  # the client id from the Google console. It is public
+FREE = int(os.environ.get("CHANGE_FREE", 1))  # new searches without an account, ever
+DAILY = int(os.environ.get("CHANGE_DAILY", 3))  # new searches a day with one
+COOKIE, KEEP = "similar", 90 * 86400  # seconds until they have to sign in again
+seen = {}  # ponytail: new searches today by network address, in memory. Move to Firestore if Cloud Run runs more than one copy
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def today():
+    return time.strftime("%Y-%m-%d", time.gmtime())
+
+
+def who(request):
+    """The person behind the cookie, or a new visitor that is not saved yet."""
+    token = request.cookies.get(COOKIE, "")
+    s = load("_session-" + digest(token)) if token else None
+    p = load("_person-" + s["person"]) if s and s["until"] > time.time() else None
+    return dict(p or dict(id="v" + secrets.token_hex(12), email="", name="", searches={}), known=bool(p), address=request.client.host)
+
+
+def session(person, request, response):
+    token = secrets.token_urlsafe(32)
+    save("_session-" + digest(token), dict(person=person, until=time.time() + KEEP))  # only the digest, so a leaked file signs nobody in
+    response.set_cookie(COOKIE, token, max_age=KEEP, httponly=True, samesite="lax", secure=request.url.hostname not in ("localhost", "127.0.0.1"))
+
+
+def remember(p, search, new=False):
+    """Puts a search in their list. A visitor only gets a list with their first new search, not for looking around."""
+    with lock:
+        doc = load("_person-" + p["id"]) or (new and {k: p[k] for k in ("id", "email", "name", "searches")})
+        if not doc:
+            return
+        old = doc["searches"].pop(search, {})  # out and in again, so the last one asked for is at the end
+        doc["searches"][search] = dict(at=time.time(), day=today() if new else old.get("day", ""))
+        save("_person-" + p["id"], doc)
+        if new and not p["email"]:
+            seen[today(), p["address"]] = seen.get((today(), p["address"]), 0) + 1
+
+
+def mine(p):
+    """Their searches that still exist, last one first."""
+    doc = load("_person-" + p["id"]) or p
+    return [(d, s["day"]) for name, s in reversed(doc["searches"].items()) if (d := load(name))]
+
+
+def left(p):
+    """New searches they may still start. One that failed or found nothing is not counted."""
+    count = sum(bool(day) and (not p["email"] or day == today()) and d["status"] not in ("failed", "none") for d, day in mine(p))
+    return max((DAILY if p["email"] else FREE) - count, 0)
+
+
+def stop(p):
+    """Why this person may not start a new search now, or None."""
+    if any(day and d["status"] == "running" for d, day in mine(p)):
+        return dict(status="refuse", message="Your last search is still running. You can start another one when it is done.", options=[])
+    if p["email"]:
+        return None if left(p) else dict(status="refuse", message=f"You have used your {DAILY} new searches for today. You get {DAILY} more tomorrow. Opening saved searches is always free.", options=[])
+    if left(p) and seen.get((today(), p["address"]), 0) < 3 * FREE:  # more than one, so an office or a school is not blocked after the first
+        return None
+    return dict(status="signin", message=f"Your free search is used. Sign in to run this one. You get {DAILY} new searches a day.", options=[])
+
+
+def google(credential):
+    """What Google says about the person. Fails if the credential is not from Google, is too old, or was made for another site."""
+    from google.auth.transport import requests
+    from google.oauth2 import id_token
+    return id_token.verify_oauth2_token(credential, requests.Request(), CLIENT)
+
+
+def sign_in(credential, visitor, request, response):
+    g = google(credential)
+    name = "g" + digest(g["sub"])[:24]
+    with lock:
+        doc = load("_person-" + name) or dict(id=name, searches={})
+        doc.update(email=g["email"], name=g.get("name", ""))
+        if not visitor["email"]:
+            for s, x in visitor["searches"].items():  # the free one does not count towards today's
+                doc["searches"].setdefault(s, dict(x, day=""))
+        save("_person-" + name, doc)
+        sign_out(request, response)
+        if not visitor["email"]:
+            drop("_person-" + visitor["id"])
+    session(name, request, response)
+
+
+def sign_out(request, response):
+    drop("_session-" + digest(request.cookies.get(COOKIE, "")))
+    response.delete_cookie(COOKIE)
+
+
+def forget(p, request, response):
+    """Deletes the account. The searches stay, because nothing in them says who asked."""
+    drop("_person-" + p["id"])
+    sign_out(request, response)
