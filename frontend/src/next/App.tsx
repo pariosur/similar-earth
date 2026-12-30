@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { useIsMobile } from '../hooks/useIsMobile'
-import { allow, ask, disconnect, find, flag, go, more, oldMap, near, picture, saved, signOut, spotPicture, useAddress, useMe, useSearch, wants, type Place, type Reply, type Saved, type Search } from './api'
+import { allow, ask, disconnect, find, flag, go, more, oldMap, near, picture, saved, signOut, spotPicture, spots, useAddress, useMe, useSearch, wants, type Place, type Reply, type Saved, type Search } from './api'
 import { GoogleButton } from './GoogleButton'
 import type { Dot } from './MapView'
 
@@ -132,24 +132,27 @@ function Picture({ src, alt, className = '' }: { src: string; alt: string; class
 }
 
 /** Sends a question and opens the search it leads to. */
-function useAsk() {
+function useAsk(inChat = false) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [reply, setReply] = useState<Reply | null>(null)
+  const [finding, setFinding] = useState('')
   const send = async (q: Parameters<typeof ask>[0]) => {
     setBusy(true)
     setError('')
     setReply(null)
+    setFinding('')
     try {
       const r = await ask(q)
-      if ('id' in r) go(at(r.id))
+      if ('id' in r && inChat && (r.status === 'check' || (r.status === 'running' && r.mode === 'changed' && !r.examples.length))) setFinding(r.id)
+      else if ('id' in r) go(at(r.id))
       else setReply(r)
     } catch (e) {
       setError((e as Error).message)
     }
     setBusy(false)
   }
-  return { busy, error, reply, send }
+  return { busy, error, reply, send, finding }
 }
 
 function SignInFirst({ message, done }: { message: string; done: () => void }) {
@@ -173,7 +176,7 @@ function Answer({ error, reply, pick, start }: { error: string; reply: Reply | n
         <p className="mt-1 text-lg font-bold">{reply.title}</p>
         <p className="mt-1 text-[15px] text-soft">We will look for: {reply.message}</p>
         <button className="btn btn-gold mt-4 w-full md:w-auto md:px-8" onClick={() => start(reply.go!)}>
-          Yes, search. About 2 minutes
+          Yes, find examples of it
         </button>
         {reply.options.length > 0 && (
           <>
@@ -190,24 +193,7 @@ function Answer({ error, reply, pick, start }: { error: string; reply: Reply | n
         <p className="mt-4 text-[13px] text-soft">Not what you meant? Change the words above and search again. Results are public.</p>
       </div>
     )
-  if (reply.status === 'choose')
-    return (
-      <div className="mt-4 rounded-[14px] bg-card p-4 md:p-5">
-        <p className="text-lg font-bold">{reply.title}</p>
-        <p className="mt-1 text-[15px] text-soft">{reply.spots!.length > 1 ? 'Which one is closest to what you have in mind? We will look for places like it.' : 'Is this what you have in mind? We will look for places like it.'}</p>
-        <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-          {reply.spots!.map((name, i) => (
-            <button key={i} className="group flex flex-col text-left" onClick={() => start(reply.go!, i)}>
-              <Picture src={spotPicture(reply.go!, i)} alt="" className="w-full rounded-xl group-hover:outline-3 group-hover:outline-offset-2 group-hover:outline-gold" />
-              <span className="mt-1.5 text-sm leading-snug font-semibold group-hover:underline">{name}</span>
-            </button>
-          ))}
-        </div>
-        <p className="mt-4 text-[13px] text-soft">
-          None of these? Name another place above, or pick one on the map below.
-        </p>
-      </div>
-    )
+  if (reply.status === 'choose') return <Choose key={reply.go} reply={reply} start={start} />
   if (reply.status === 'signin') return <SignInFirst message={reply.message} done={() => start(reply.go!)} />
   return (
     <div className="mt-4 rounded-[14px] bg-card p-4">
@@ -225,8 +211,117 @@ function Answer({ error, reply, pick, start }: { error: string; reply: Reply | n
   )
 }
 
+/** "Looks like" compares everything with one place, so the person picks it from pictures. */
+function Choose({ reply, start }: { reply: Reply; start: (go: string, spot?: number) => void }) {
+  const [names, setNames] = useState<string[] | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => void spots(reply.go!).then(setNames, (e: Error) => setError(e.message)), [reply.go])
+  if (!names)
+    return (
+      <div className="mt-4 rounded-[14px] bg-card p-4 md:p-5">
+        <p className="text-lg font-bold">{reply.title}</p>
+        {error ? (
+          <p role="alert" className="mt-1 text-[15px]">{error}</p>
+        ) : (
+          <>
+            <p className="mt-1 text-[15px] text-soft">Getting satellite pictures of {reply.trying!.slice(0, 3).join('; ')} and others, so you can pick one. About 10 seconds.</p>
+            <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+              {[0, 1, 2, 3].map((i) => <span key={i} className="aspect-square animate-pulse rounded-xl bg-fg/10" />)}
+            </div>
+          </>
+        )}
+      </div>
+    )
+  if (!names.length)
+    return (
+      <div className="mt-4 rounded-[14px] bg-card p-4 md:p-5">
+        <p className="font-semibold">We could not find a clear picture of that. Name a place that looks like it, or pick one on the map below.</p>
+      </div>
+    )
+    return (
+      <div className="mt-4 rounded-[14px] bg-card p-4 md:p-5">
+        <p className="text-lg font-bold">{reply.title}</p>
+        <p className="mt-1 text-[15px] text-soft">{names.length > 1 ? 'Which one is closest to what you have in mind? We will look for places like it.' : 'Is this what you have in mind? We will look for places like it.'}</p>
+        <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+          {names.map((name, i) => (
+            <button key={i} className="group flex flex-col text-left" onClick={() => start(reply.go!, i)}>
+              <Picture src={spotPicture(reply.go!, i)} alt="" className="w-full rounded-xl group-hover:outline-3 group-hover:outline-offset-2 group-hover:outline-gold" />
+              <span className="mt-1.5 text-sm leading-snug font-semibold group-hover:underline">{name}</span>
+            </button>
+          ))}
+        </div>
+        <p className="mt-4 text-[13px] text-soft">
+          None of these? Name another place above, or pick one on the map below.
+        </p>
+      </div>
+    )
+}
+
+/** A change search learns from known places. It stops here until the person has seen them, because every result follows from them. */
+function Examples({ d }: { d: Search }) {
+  const [out, setOut] = useState<string[]>([])
+  const { busy, error, reply, send } = useAsk()
+  const left = d.examples.length - out.length
+  const flip = (e: string) => setOut(out.includes(e) ? out.filter((x) => x !== e) : [...out, e])
+  const start = () => send({ go: d.id, agree: true, leave_out: out })
+  return (
+    <section className="rounded-[14px] bg-card p-4 text-left md:p-5">
+      <p className="text-[13px] font-bold tracking-wide text-accent uppercase">Are these right?</p>
+      <p className="mt-1 text-lg font-bold">{d.title}</p>
+      <p className="mt-1 text-[15px] text-soft">
+        We found {d.examples.length === 1 ? 'this known place' : `these ${d.examples.length} known places`} and will look for others that changed the same way. Slide across a picture to compare {FIRST} with {LAST}, and take out any that are not what you mean.
+      </p>
+      <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
+        {d.examples.map((e) => {
+          const gone = out.includes(e.place)
+          return (
+            <div key={e.place} className="flex flex-col">
+              <div className={gone ? 'opacity-30' : ''}>
+                <Compare d={d} p={e} line={HALF} />
+              </div>
+              <p className="mt-1.5 text-sm leading-snug font-semibold">{e.name || point(e)}</p>
+              <p className="text-xs text-soft">{where(e)}</p>
+              <button className="mt-0.5 flex h-11 w-fit items-center text-[13px] font-semibold underline" aria-pressed={gone} aria-label={`${gone ? 'Put back' : 'Take out'} ${e.name || point(e)}`} onClick={() => flip(e.place)}>
+                {gone ? 'Put back' : 'Take out'}
+              </button>
+            </div>
+          )
+        })}
+      </div>
+      <button className="btn btn-gold mt-3 w-full md:w-auto md:px-8" disabled={busy || !left} onClick={start}>
+        {!left ? 'Keep at least one' : `Yes, search with ${left === 1 ? 'this one' : `these ${left}`}. About a minute`}
+      </button>
+      <p className="mt-3 text-[13px] text-soft">
+        None of them? <Link to={'?' + new URLSearchParams({ q: d.title })} className="underline">Describe it in other words</Link>.
+      </p>
+      <Answer error={error} reply={reply} pick={() => {}} start={start} />
+    </section>
+  )
+}
+
+/** The part of a change search that happens in the chat: finding the examples, and asking if they are right. */
+function Finding({ id }: { id: string }) {
+  const { d, error } = useSearch(id)
+  const on = d && (d.status === 'done' || (d.status === 'running' && d.examples.length > 0)) // somebody else already said yes
+  useEffect(() => {
+    if (on) go(at(id))
+  }, [on, id])
+  if (d?.status === 'check') return <div className="mt-4"><Examples d={d} /></div>
+  if (d?.status === 'none' || d?.status === 'failed') return <p role="alert" className="mt-4 rounded-[14px] bg-card p-4 text-[15px]">{d.note || 'Try a bigger area, or describe the change in other words.'}</p>
+  return (
+    <div className="mt-4 rounded-[14px] bg-card p-4 md:p-5">
+      <p className="text-lg font-bold">{d?.title ?? 'Starting'}</p>
+      <p className="mt-1 flex items-center gap-2.5 text-[15px] text-soft">
+        <span className="size-3 flex-none animate-pulse rounded-full bg-gold" />
+        {error || (d && d.step !== 'Starting' ? d.step : 'Looking for known places where this happened')}
+      </p>
+      <p className="mt-2 text-[13px] text-soft">This takes about a minute. Then you say which ones are right, and the search starts.</p>
+    </div>
+  )
+}
+
 /** A saved search. A change has the same slider as its results. */
-const STATE = { running: 'Still running', done: 'Nothing to show', none: 'Found nothing', failed: 'Something went wrong' }
+const STATE = { running: 'Still running', check: 'Waiting for your yes', done: 'Nothing to show', none: 'Found nothing', failed: 'Something went wrong' }
 
 const HALF: Line = { x: 50 }
 
@@ -259,7 +354,7 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
   const [text, setText] = useState(start)
   const [list, setList] = useState<Saved[]>([])
   const [all, setAll] = useState(false)
-  const { busy, error, reply, send } = useAsk()
+  const { busy, error, reply, send, finding } = useAsk(true)
   useEffect(() => {
     document.title = 'Similar Earth'
     saved().then(setList, () => {})
@@ -335,10 +430,11 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
           {busy && (
             <p className="mt-4 flex items-center gap-2.5 text-[15px] text-soft">
               <span className="size-3 flex-none animate-pulse rounded-full bg-gold" />
-              {looks ? 'Finding places to choose from. This takes about 20 seconds.' : 'Working out what you mean. This usually takes 5 to 10 seconds.'}
+              Working out what you mean. This usually takes 5 to 10 seconds.
             </p>
           )}
           <Answer error={error} reply={reply} pick={pickAnswer} start={(id, spot) => send({ go: id, spot })} />
+          {finding && <Finding key={finding} id={finding} />}
         </div>
           <Link to={looks ? '?pick=1&looks=1' : '?pick=1'} className="btn mt-3 hover:bg-fg/10 md:mx-auto md:mt-4 md:w-fit md:px-6">
             <Icon name="pin" />
@@ -390,10 +486,17 @@ function Meanwhile({ d }: { d: Search }) {
   const some = done.map((_, i) => done[(from + i) % done.length]).slice(0, 4)
   return (
     <>
+      {looks && d.examples[0] && !d.places.length && (
+        <section>
+          <h2 className="mb-3 text-lg font-bold">The place we compare with</h2>
+          <Picture src={picture(d.id, d.examples[0].place, LAST)} alt={d.examples[0].name} className="max-w-[420px] rounded-xl" />
+          <p className="mt-1.5 text-sm leading-snug font-semibold">{d.examples[0].name}</p>
+        </section>
+      )}
       {!looks && d.examples.length > 0 && (
         <section>
           <h2 className="text-lg font-bold">What it is learning from</h2>
-          <p className="mt-1 mb-3 text-[13px] text-soft">We picked these known places, where this already happened. The search looks for others that changed the same way. Slide across a picture to compare.</p>
+          <p className="mt-1 mb-3 text-[13px] text-soft">Known places where this already happened. The search looks for others that changed the same way. Slide across a picture to compare.</p>
           <div className={GRID}>
             {d.examples.map((e) => (
               <div key={e.place}>
@@ -592,7 +695,7 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
               Change
             </Link>
           </div>
-          {!looks && <Since d={d} />}
+          {!looks && d.status !== 'check' && <Since d={d} />}
           {countries.length > 1 && (
             <div className="flex gap-2 overflow-x-auto md:flex-wrap" role="group" aria-label="Show one country">
               {['', ...countries].map((c) => (
@@ -603,6 +706,7 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
             </div>
           )}
         </div>
+        {d.status === 'check' && <Examples d={d} />}
         {d.status === 'running' && !looks && <Working d={d} />}
         {d.status === 'running' && looks && (
           <p aria-live="polite" className="flex items-center gap-2.5 text-[15px] font-semibold">
@@ -996,7 +1100,7 @@ function Allow({ id }: { id: string }) {
     <Simple title={`Connect ${app.app}`}>
       <section className="mt-4 flex max-w-[560px] flex-col gap-4 rounded-[14px] bg-card p-4 text-[15px] leading-relaxed md:p-5">
         <p><b>{app.app}</b> will be able to open the saved searches and their pictures for you, and start new searches. Those count towards your {me.daily} a day.</p>
-        <p><b>We keep what you ask through it</b> and the searches it opens or starts, with your account. It shows us what people look for. You can disconnect it, or delete your account and all of this, in My searches.</p>
+        <p><b>We keep what you ask through it</b>, what we answer and the searches it opens or starts, with your account. It shows us what people look for. You can disconnect it, or delete your account and all of this, in My searches.</p>
         {me.email ? (
           <>
             <p className="text-soft">Signed in as {me.email}. Next you go back to <b className="break-all text-fg">{app.to}</b>. If you did not start this, press Cancel.</p>
@@ -1019,12 +1123,13 @@ function Allow({ id }: { id: string }) {
 const RULES = [
   ['What everybody can see', 'Every search has a public page with a title written by AI, the places found and the pictures. It never says who asked, and it does not show your exact words.'],
   ['What we send to others', 'Your question goes to Google Gemini, which works out what to look for. The search runs on Google Cloud. If you open a map, your browser loads it from Esri, and the lettering of this site comes from Google Fonts.'],
+  ['What you ask', 'We keep what you type in the search box, what our agent answers and what you pick next, as one visit. We use this to see what people look for and to make the searches better. If you are signed in it is kept with your account. If not, nothing in it says who you are, so please do not type private things.'],
   ['If you sign in', 'We keep the account number Google gives us, your name, your email and the list of your searches. We do not get your password. We do not send you email, and we do not sell or share any of this.'],
-  ['If you connect an app', 'When you use our connector in Claude or another app, we keep what you ask through it, the searches it opens or starts and the name of the app, with your account. We use this to see what people look for and to make the searches better. We do not see the rest of your chat. You can disconnect the app in My searches.'],
+  ['If you connect an app', 'When you use our connector in Claude or another app, we keep what you ask through it, what we answer, the searches it opens or starts and the name of the app, with your account. We use this to see what people look for and to make the searches better. We do not see the rest of your chat. You can disconnect the app in My searches.'],
   ['Cookies', 'One cookie, set when you start your first new search or sign in. It keeps you signed in for up to 90 days and counts your searches. No ads.'],
   ['Counting visits', 'We count visits with Cloudflare Web Analytics. It uses no cookies and does not store your network address. Our servers also keep a log of the pages opened and the network address, for up to 30 days, to fix problems.'],
   ['Limits', 'Your network address is used for one day to limit how many new searches come from the same place without an account. If you report a wrong place, we keep a scrambled code made from it, so one person cannot report twice.'],
-  ['Deleting', 'Open My searches and press Delete my account. Your name, email, list, connected apps and what you asked through them are removed at once. The searches stay public, because nothing in them says who asked.'],
+  ['Deleting', 'Open My searches and press Delete my account. Your name, email, list, connected apps and what you asked, here and through them, are removed at once. The searches stay public, because nothing in them says who asked.'],
 ]
 
 const Privacy = () => (

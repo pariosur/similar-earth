@@ -130,6 +130,12 @@ assert plan["status"] == "ready" and plan["will_look_for"] == "A solar farm" and
 new = tool("start_search", go=plan["go"])
 assert new["status"] == "running" and started == [new["id"]] and left() == 2 and "PRIVATE" not in str(new), "one search, and the page counts it too"
 assert tool("start_search", go=plan["go"])["status"] == "running" and len(started) == 1 and left() == 2, "asking twice starts it once"
+put(new["id"], status="check", examples=[dict(name=n, lat=-23.0, lon=-70.0 - i, source="", vector=[1]) for i, n in enumerate("AB")])
+d = tool("get_search", id=new["id"])
+assert d["status"] == "check_examples" and [e["example"] for e in d["examples"]] == ["e0", "e1"] and len(d["examples"][0]["pictures"]) == 2 and left() == 3, "it shows what it would learn from"
+assert tool("start_search", go=new["id"], leave_out=["e0"])["status"] == "running" and len(started) == 2 and left() == 2, "a yes goes on, and counts once"
+assert [e.get("out") for e in V.load(new["id"])["examples"]] == [True, False]
+assert V.load("_asked-gana")["asked"][-1]["said"]["status"] == "running", "we keep what we answered"
 heard("a dam")
 dam = tool("plan_search", question="dams in Chile")["go"]
 assert "still running" in tool("start_search", go=dam)["message"], "one at a time"

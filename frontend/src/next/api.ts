@@ -18,7 +18,8 @@ export interface Place {
 export interface Search {
   id: string
   mode: 'changed' | 'looks'
-  status: 'running' | 'done' | 'none' | 'failed'
+  /** check: it found examples and waits for a yes. */
+  status: 'running' | 'check' | 'done' | 'none' | 'failed'
   step: string
   title: string
   since: number
@@ -52,8 +53,8 @@ export interface Reply {
   go?: string
   message: string
   options: string[]
-  /** The places to choose from, for "looks like". */
-  spots?: string[]
+  /** For "looks like": the places it is fetching pictures of, before spots() says which ones to choose from. */
+  trying?: string[]
   lat?: number
   lon?: number
 }
@@ -69,7 +70,19 @@ async function call<T>(path: string, body?: object, method = 'POST'): Promise<T>
   throw new Error(typeof detail === 'string' ? detail : 'Something went wrong. Please try again.')
 }
 
-export const ask = (q: { question?: string; lat?: number; lon?: number; changed?: boolean; looks?: boolean; of?: string; since?: number; sure?: boolean; go?: string; spot?: number }) => call<Search | Reply>('/changes', q)
+export const ask = (q: { question?: string; lat?: number; lon?: number; changed?: boolean; looks?: boolean; of?: string; since?: number; sure?: boolean; go?: string; spot?: number; agree?: boolean; leave_out?: string[] }) => call<Search | Reply>('/changes', { ...q, session: visit() })
+/** A random name for this visit, gone when the tab closes, so what somebody asks one after the other stays together. */
+function visit() {
+  const fresh = crypto.randomUUID().replaceAll('-', '')
+  try {
+    const old = sessionStorage.getItem('visit') ?? fresh
+    sessionStorage.setItem('visit', old)
+    return old
+  } catch {
+    return fresh // private windows may not keep it
+  }
+}
+export const spots = (go: string) => call<{ spots: string[] }>(`/spots/${go}`).then((x) => x.spots)
 export const saved = () => call<Saved[]>('/changes')
 export const more = (id: string) => call<Search>(`/changes/${id}/more`, {})
 export const flag = (id: string, place: string) => call(`/changes/${id}/flag`, { place })

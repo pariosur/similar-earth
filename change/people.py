@@ -105,18 +105,18 @@ def mine(p):
 
 
 def left(p):
-    """New searches they may still start. One that failed or found nothing is not counted."""
-    count = sum(bool(day) and (not p["email"] or day == today()) and d["status"] not in ("failed", "none") for d, day in mine(p))
+    """New searches they may still start. One that failed, found nothing or still waits for their yes is not counted."""
+    count = sum(bool(day) and (not p["email"] or day == today()) and d["status"] not in ("failed", "none", "check") for d, day in mine(p))
     return max((DAILY if p["email"] else FREE) - count, 0)
 
 
-def stop(p):
-    """Why this person may not start a new search now, or None."""
+def stop(p, agreed=False):
+    """Why this person may not start a new search now, or None. agreed: it is one of theirs that waited for a yes, so it was counted as started."""
     if any(day and running(d) for d, day in mine(p)):
         return dict(status="refuse", message="Your last search is still running. You can start another one when it is done.", options=[])
     if p["email"]:
-        return None if left(p) and seen.get(started(p), 0) < 2 * DAILY else dict(status="refuse", message=f"You have used your {DAILY} new searches for today. You get {DAILY} more tomorrow. Opening saved searches is always free.", options=[])
-    if left(p) and seen.get(started(p), 0) < 3 * FREE:  # more than one, so an office or a school is not blocked after the first
+        return None if left(p) and (agreed or seen.get(started(p), 0) < 2 * DAILY) else dict(status="refuse", message=f"You have used your {DAILY} new searches for today. You get {DAILY} more tomorrow. Opening saved searches is always free.", options=[])
+    if left(p) and (agreed or seen.get(started(p), 0) < 3 * FREE):  # more than one, so an office or a school is not blocked after the first
         return None
     return dict(status="signin", message=f"Your free search is used. Sign in to run this one. You get {DAILY} new searches a day.", options=[])
 

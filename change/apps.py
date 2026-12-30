@@ -6,6 +6,7 @@ that works for an hour, and one to renew it. Each connection is one file, _grant
 nothing. What an app asks for is kept per person in _asked-PERSON. Deleting the account deletes all of it."""
 import asyncio
 import hmac
+import re
 import secrets
 import time
 from urllib.parse import urlsplit
@@ -15,6 +16,7 @@ from mcp.server.auth.provider import AccessToken, AuthorizationCode, AuthorizeEr
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
 import people
+import store
 from store import drop, load, lock, save
 
 HOUR, KEEP = 3600, 90 * 86400  # seconds: how long a key works, and how long an unused connection lasts
@@ -53,6 +55,30 @@ def asked(person, app, tool, about):
     return True
 
 
+def talked(q, who, out):
+    """Keeps one step of a visit to the page: what they typed or picked, and what they got back. One file per visit. With the account if they are
+    signed in, and otherwise with nothing that says who it was."""
+    if not re.fullmatch(r"[a-z0-9]{16,32}", q.session):
+        return
+    try:
+        with lock:
+            doc = load("_talk-" + q.session) or dict(person="", talk=[])
+            doc["person"] = who["id"] if who["email"] else doc["person"]
+            said = {k: out[k] for k in ("status", "title", "message", "options", "trying", "id") if out.get(k)}
+            doc["talk"] = [*doc["talk"], dict(at=round(time.time()), asked=q.model_dump(exclude_defaults=True, exclude={"session"}), said=said)][-ASKED:]
+            save("_talk-" + q.session, doc)
+    except OSError as e:  # losing a line is better than losing the search
+        print("talk not saved:", repr(e)[:200], flush=True)
+
+
+def replied(person, out):
+    """Adds what we answered to the last thing an app asked."""
+    with lock:
+        if doc := load("_asked-" + person):
+            doc["asked"][-1]["said"] = {k: v for k, v in out.items() if k != "next"}
+            save("_asked-" + person, doc)
+
+
 def disconnect(person, grant):
     with lock:
         p = load("_person-" + person)
@@ -66,6 +92,9 @@ def forget(person):
     for grant in (load("_person-" + person) or {}).get("apps", {}):
         drop("_grant-" + grant)
     drop("_asked-" + person)
+    for f in list(store.files()):  # ponytail: reads every visit. Keep a list with the account if this gets slow
+        if f.startswith("_talk-") and (load(f[:-5]) or {}).get("person") == person:
+            drop(f[:-5])
 
 
 def request(id):
