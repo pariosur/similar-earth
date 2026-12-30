@@ -65,6 +65,14 @@ name = ask()["id"]
 d = V.one(name)
 assert (name, d["status"], len(d["places"])) == ("gold-mine-pe", "done", 3), d
 assert abs(V.spend(0) - (2 * .002 + .1 + .15)) < 1e-9, "each check is charged once"
+was, mine = V.spend(0), V.ME
+V.ME = "another"
+V.spend(.5)
+V.ME = mine
+assert abs(V.spend(0) - was - .5) < 1e-9, "what other copies spent counts too"
+V.ME = "another"
+V.spend(-.5)
+V.ME = mine
 assert "secret" not in str(V.load(name)) and "spec" not in d and "vector" not in str(d)
 ask()
 assert len(runs) == 1, "a saved search is not run again"

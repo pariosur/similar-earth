@@ -581,11 +581,13 @@ New searches cost money, so limits come before launch:
 
 ### Going online
 
-**Ready on December 29, 2026, not run yet:** `change/deploy.sh` makes everything and sends the app. `change/Dockerfile` is the package: it was built and tested on a laptop, with one real "looks like" search, using 394 MB of memory.
+`change/deploy.sh` makes everything and sends the app. `change/Dockerfile` is the package: it was built and tested on a laptop, with one real "looks like" search, using 394 MB of memory.
 
 - Cloud Tasks starts each search as a request to `/run/ID`, because Cloud Run stops work that is not part of a request. It calls again if the service goes down. Only the queue's own account may use that address.
-- Exactly one copy runs, always on, with 1 processor and 2 GB. Pablo decided this on December 29, 2026: nobody should wait for the app to start. The limits, the locks and what is kept in memory count on there being only one.
-- Two change searches at once used 1.3 GB on a laptop, after limiting how many satellite files are open. The queue runs two at a time.
+- **First try, December 30, 2026:** one always-on copy with 1 processor and 2 GB did everything. Two real searches finished (Iran lakes 25 cents, Patagonia glaciers 26 cents), but one of them ran out of memory, and visitors got errors while a search ran. The queue restarted the search and it finished.
+- **So it is split in two**, both from the same package and the same bucket. The pages part is one copy, always on, with 1 processor and 1 GB. Pablo wants nobody to wait for the app to start. The search part starts one copy for each search, at most 4, with 2 processors and 4 GB, and stops when nobody searches.
+- Measured in the package on a laptop: a search needs up to 1.1 GB, the pages 0.44 GB with 24 visitors at once and no errors.
+- Accounts and limits count on there being only one pages copy.
 - One person or address can ask 40 questions a day (`CHANGE_ASKS`), so nobody can use up the $5 for everyone.
 - The hidden address serves the page too. The new page moves to similar.earth later.
 - Check on the hidden address: a full change search, its memory, and a new version going online while a search runs. None of these can be tried on a laptop.

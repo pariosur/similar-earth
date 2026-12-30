@@ -43,6 +43,7 @@ import featured
 import judge
 import names
 import people
+import store
 from store import SAVED, everything, load, lock, save  # noqa: F401
 
 TABLE = os.environ.get("CHANGE_TABLE", "change.world")
@@ -69,13 +70,16 @@ MAPS = os.environ.get("CHANGE_MAPS", "http://localhost:8080/api/maps/")  # maps 
 quick = ThreadPoolExecutor(4)  # "looks like" takes seconds, so it must not wait behind two long searches
 
 
+ME = uuid.uuid4().hex[:8]
+
+
 def spend(dollars):
+    """Everything spent today. Each running copy adds to a file of its own, so two that save at the same time cannot lose each other's dollars."""
     with lock:
         day = f"_spent_{time.strftime('%Y-%m-%d', time.gmtime())}"
-        total = (load(day) or {"dollars": 0})["dollars"] + dollars
         if dollars:
-            save(day, {"dollars": total})
-        return total
+            save(f"{day}_{ME}", {"dollars": (load(f"{day}_{ME}") or {"dollars": 0})["dollars"] + dollars})
+        return sum((load(f[:-5]) or {"dollars": 0})["dollars"] for f in os.listdir(store.SAVED) if f.startswith(day) and f.endswith(".json"))
 
 
 def settle():
@@ -222,7 +226,7 @@ def compare(name):
 
 
 QUEUE = os.environ.get("CHANGE_QUEUE", "")  # projects/P/locations/L/queues/Q
-URL, ROBOT = os.environ.get("CHANGE_URL", ""), os.environ.get("CHANGE_ROBOT", "")  # this service's address, and the account the queue calls it with
+URL, ROBOT = os.environ.get("CHANGE_URL", ""), os.environ.get("CHANGE_ROBOT", "")  # the address where searches run, and the account the queue calls it with
 
 
 def start(name):
@@ -256,6 +260,7 @@ def run(name: str, request: Request):
         assert URL and ROBOT and g["email"] == ROBOT and g["email_verified"]
     except Exception:
         raise HTTPException(403, "Not for you.")
+    store.kept.pop(name, None)  # the copy that shows the pages may have changed it since we last ran it
     d = find(name)
     if d["status"] == "running":  # the queue may send the same one twice
         (compare if d.get("mode") == "looks" else work)(name)

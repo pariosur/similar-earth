@@ -28,10 +28,10 @@ PY
 
 if [ "${1:-}" = data ]; then data; exit; fi
 
-gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com cloudtasks.googleapis.com iam.googleapis.com
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudtasks.googleapis.com iam.googleapis.com
 have gcloud storage buckets describe $BUCKET || gcloud storage buckets create $BUCKET --location=$R --uniform-bucket-level-access --public-access-prevention
 have gcloud artifacts repositories describe similar-earth --location=$R || gcloud artifacts repositories create similar-earth --location=$R --repository-format=docker
-have gcloud tasks queues describe searches --location=$R || gcloud tasks queues create searches --location=$R --max-concurrent-dispatches=2 --max-attempts=4 --min-backoff=10s
+have gcloud tasks queues describe searches --location=$R || gcloud tasks queues create searches --location=$R --max-concurrent-dispatches=4 --max-attempts=4 --min-backoff=10s
 
 # the account the service runs as. It can use Gemini, read our tables, and use the bucket and the queue. Nothing else
 have gcloud iam service-accounts describe $ROBOT || { gcloud iam service-accounts create $NAME --display-name="Similar Earth search"; sleep 10; }
@@ -48,10 +48,15 @@ gcloud auth configure-docker $R-docker.pkg.dev --quiet
 docker build --platform linux/amd64 -f change/Dockerfile -t $IMAGE .
 docker push $IMAGE
 
-# exactly one copy, always on, so nobody waits for it to start. Never more, because the limits count on it
-URL=https://$NAME-$(gcloud projects describe $P --format='value(projectNumber)').$R.run.app
-gcloud run deploy $NAME --image=$IMAGE --region=$R --service-account=$ROBOT --allow-unauthenticated \
-  --min-instances=1 --max-instances=1 --concurrency=80 --cpu=1 --memory=2Gi --timeout=1800 --cpu-boost \
-  --add-volume=name=disk,type=cloud-storage,bucket=${BUCKET#gs://},mount-options="uid=1000;gid=1000" --add-volume-mount=volume=disk,mount-path=/disk \
-  --set-env-vars="CHANGE_URL=$URL,CHANGE_QUEUE=$QUEUE,CHANGE_ROBOT=$ROBOT"
+number=$(gcloud projects describe $P --format='value(projectNumber)')
+URL=https://$NAME-$number.$R.run.app WORKER=https://$NAME-worker-$number.$R.run.app
+put() { # name, then options. Both parts are the same package, with the same disk. They must see each other's files at once, so nothing about them is remembered
+  gcloud run deploy "$1" --image=$IMAGE --region=$R --service-account=$ROBOT --allow-unauthenticated --cpu-boost \
+    --add-volume=name=disk,type=cloud-storage,bucket=${BUCKET#gs://},mount-options="uid=1000;gid=1000;metadata-cache-ttl-secs=0" --add-volume-mount=volume=disk,mount-path=/disk \
+    --set-env-vars="CHANGE_URL=$WORKER,CHANGE_QUEUE=$QUEUE,CHANGE_ROBOT=$ROBOT" "${@:2}"
+}
+# searches: one copy for each search, and none when nobody searches. Only reachable from inside the project, so only by the queue
+put $NAME-worker --ingress=internal --min-instances=0 --max-instances=4 --concurrency=1 --cpu=2 --memory=4Gi --timeout=1800
+# pages: exactly one copy, always on, so nobody waits for it to start. Never more, because accounts and limits count on it
+put $NAME --min-instances=1 --max-instances=1 --concurrency=80 --scaling-cpu-target=disabled --cpu=1 --memory=1Gi --timeout=60
 echo "Online at $URL. Add that address to the JavaScript origins of the Google client, or sign in will not work there."

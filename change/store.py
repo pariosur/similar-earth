@@ -1,7 +1,8 @@
 """Everything the service remembers, one JSON file each. Names that start with _ are not searches and are never shown to visitors.
 
 On Cloud Run the folder is a Cloud Storage bucket, set with CHANGE_DISK. Reading a file there takes a while, so what was read is kept in memory.
-ponytail: that is only right with one copy of the service. More than one needs Firestore."""
+The pages come from one copy only, which also keeps accounts and limits. Searches run in other copies, which only write the search they were given.
+ponytail: more than one copy for the pages needs Firestore."""
 import json
 import os
 import threading
@@ -26,7 +27,7 @@ def load(name):
 
 
 def keep(name, text):
-    if DISK and '"status": "running"' not in text:  # while a new version goes online, the old one may still be finishing a search
+    if DISK and '"status": "running"' not in text and not name.startswith("_spent"):  # those two change in other copies
         kept[name] = text
     else:
         kept.pop(name, None)
