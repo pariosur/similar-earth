@@ -21,6 +21,8 @@ address header, or every visitor counts as one address.
 
 One new search is free, then people sign in with Google. See people.py. Set CHANGE_GOOGLE_CLIENT to the client id.
 """
+import base64
+import functools
 import hashlib
 import io
 import json
@@ -249,7 +251,25 @@ async def begin(_):
     yield
 
 
-app = FastAPI(title="Similar Earth change search", lifespan=begin)
+app = FastAPI(title="Similar Earth change search", lifespan=begin, docs_url=None, redoc_url=None, openapi_url=None)
+PAGE = os.environ.get("CHANGE_PAGE", "")
+# the page may only run its own code and Google's sign in, and nobody may put it inside another site
+INLINE = [base64.b64encode(hashlib.sha256(x.encode()).digest()).decode() for x in re.findall(r"<script>(.*?)</script>", open(PAGE + "/index.html").read(), re.S)] if PAGE else []
+HEADERS = {
+    "Content-Security-Policy": "; ".join((
+        "default-src 'self'", "script-src 'self' https://accounts.google.com/gsi/client" + "".join(f" 'sha256-{h}'" for h in INLINE),
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style", "font-src https://fonts.gstatic.com",
+        "img-src 'self' data: blob: https://server.arcgisonline.com", "connect-src 'self' https://server.arcgisonline.com https://accounts.google.com/gsi/",
+        "frame-src https://accounts.google.com/gsi/", "worker-src 'self' blob:", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'")),
+    "Strict-Transport-Security": "max-age=31536000", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin", "Cross-Origin-Opener-Policy": "same-origin-allow-popups"}
+
+
+@app.middleware("http")
+async def protect(request, call_next):
+    response = await call_next(request)
+    response.headers.update(HEADERS)
+    return response
 
 
 @app.post("/run/{name}")
@@ -512,6 +532,13 @@ def find_town(q: str):
     return names.find(q[:100]) or {}
 
 
+@functools.lru_cache(500)  # about 40 MB. Drawing them again for every visitor kept the processor busy
+def jpeg(lon, lat, year, box):
+    out = io.BytesIO()
+    judge.picture(lon, lat, year, box=box).convert("RGB").save(out, "JPEG", quality=88)
+    return out.getvalue()
+
+
 @app.get("/changes/{name}/{place}/{year}.jpg")
 def picture(name: str, place: str, year: int):
     """Only places in a saved search, so nobody can use this to fetch the whole planet. The first look at a year takes a few seconds."""
@@ -522,13 +549,11 @@ def picture(name: str, place: str, year: int):
     if not p or not agent.BEFORE <= year <= agent.AFTER:
         raise HTTPException(404, "No such picture.")
     try:
-        im = judge.picture(p["lon"], p["lat"], year, box=d.get("mode") != "looks")
+        im = jpeg(p["lon"], p["lat"], year, d.get("mode") != "looks")
     except Exception as e:
         print("picture", name, place, year, "failed:", repr(e)[:200], flush=True)
         raise HTTPException(503, "No clear picture right now.")
-    out = io.BytesIO()
-    im.convert("RGB").save(out, "JPEG", quality=88)
-    return Response(out.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
+    return Response(im, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
 
 
 @app.post("/changes/{name}/more")
@@ -563,5 +588,5 @@ def flag(name: str, f: Flag, request: Request):
     return dict(ok=True)
 
 
-if os.path.isdir(PAGE := os.environ.get("CHANGE_PAGE", "")):  # the built page, when the service also serves it. Last, so it hides nothing above
+if PAGE:  # the built page, when the service also serves it. Last, so it hides nothing above
     app.mount("/", StaticFiles(directory=PAGE, html=True))

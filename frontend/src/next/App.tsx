@@ -110,13 +110,15 @@ const Warning = () => (
   </p>
 )
 
-/** A picture can take a few seconds the first time somebody asks for it. */
+/** A picture can take a few seconds the first time somebody asks for it. If it fails it is asked for once more. */
 function Picture({ src, alt, className = '' }: { src: string; alt: string; className?: string }) {
   const [state, set] = useState({ src: '', ok: true })
+  const [again, setAgain] = useState('')
   const ready = state.src === src
+  const failed = () => (again === src ? set({ src, ok: false }) : setTimeout(() => setAgain(src), 1500))
   return (
     <span className={`relative block aspect-square overflow-hidden bg-card ${className}`}>
-      <img src={src} alt={alt} className="size-full object-cover" onLoad={() => set({ src, ok: true })} onError={() => set({ src, ok: false })} />
+      <img src={again === src ? src + '?again' : src} alt={alt} className="size-full object-cover" onLoad={() => set({ src, ok: true })} onError={failed} />
       {!ready && <span className="absolute inset-0 animate-pulse bg-card" />}
       {ready && !state.ok && <span className="absolute inset-0 flex items-center justify-center bg-card p-2 text-center text-xs text-soft">No clear picture</span>}
     </span>
