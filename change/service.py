@@ -36,6 +36,7 @@ from contextlib import asynccontextmanager
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -269,7 +270,14 @@ HEADERS = {
 async def protect(request, call_next):
     response = await call_next(request)
     response.headers.update(HEADERS)
+    if request.url.path.startswith("/assets/"):  # a new version has new names
+        response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable" if response.status_code == 200 else "no-store")
+    elif "text/html" in response.headers.get("content-type", ""):  # so everybody gets a new version at once
+        response.headers["Cache-Control"] = "no-cache"
     return response
+
+
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
 
 
 @app.post("/run/{name}")
