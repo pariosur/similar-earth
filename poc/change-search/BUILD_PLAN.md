@@ -630,6 +630,8 @@ A change search takes minutes, so `start_change_search` never waits for the resu
 
 Treat questions from keys as untrusted text, with the same 500 character limit as the site.
 
+**First step built on December 29, 2026, in `change/connector.py`.** Pablo chose the connector only, and no API for now. It reads saved searches and shows their pictures, without an account. Claude, given only this connector, answered "find new solar farms in Chile" and "show me new gold mines in Peru" with links and the warning. Starting a new search from it comes next. Claude signs in to connectors with OAuth, so that step needs our own small sign-in server on top of the Google sign-in, or a personal key.
+
 Check before building: how assistants currently sign in to remote MCP connectors. If a personal key is not enough for the main ones, use the Google sign-in from phase 6.
 
 **Done when**

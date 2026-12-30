@@ -13,6 +13,7 @@ GET  /near?lat=1&lon=2, /find?q=Cusco  the town at a point, and the point of a t
 GET, POST, DELETE /me                  their searches and how many are left, sign in, and sign out. DELETE /me?forget=true deletes the account
 POST /changes/ID/more                  up to 20 places instead of 10
 POST /changes/ID/flag {"place": "..."} "this is not one"
+POST /mcp                              the same saved searches, for AI assistants. See connector.py
 GET  /changes/ID/PLACE/2018.jpg        a picture of one of its places, any year from 2018 to 2025. e0 is its first example, e1 the next
 
 ponytail: one process, searches saved as files in SAVED, work done in threads. On Cloud Run, load(), save() and the pictures
@@ -41,6 +42,7 @@ from pydantic import BaseModel, Field
 
 import search as S  # first, so that search is the one in this folder
 import agent
+import connector
 import featured
 import judge
 import names
@@ -248,7 +250,8 @@ async def begin(_):
         if d["status"] == "running" and not QUEUE:
             start(d["id"])
     quick.submit(names.near, 0, 0)  # reads the town names, or the first visitor waits 2 seconds for them
-    yield
+    async with mcp.session_manager.run():
+        yield
 
 
 app = FastAPI(title="Similar Earth change search", lifespan=begin, docs_url=None, redoc_url=None, openapi_url=None)
@@ -597,6 +600,9 @@ def flag(name: str, f: Flag, request: Request):
         save(name, d)
     return dict(ok=True)
 
+
+mcp, routes = connector.connect(saved, one, picture)
+app.router.routes.extend(routes)
 
 if PAGE:  # the built page, when the service also serves it. Last, so it hides nothing above
     app.mount("/", StaticFiles(directory=PAGE, html=True))
