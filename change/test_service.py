@@ -212,9 +212,14 @@ assert [(x["asked"], x["said"]["status"]) for x in t["talk"]] == [(dict(question
 assert "t@x.y" not in str(t) and not any("Not kept" in open(f"{V.SAVED}/{f}").read() for f in os.listdir(V.SAVED))
 V.apps.forget("gtina")
 assert not V.load("_talk-" + visit), "deleting the account deletes what they asked"
-V.agent.understand = lambda q, saved, looks: dict(spec, countries=["IS"], said_title="Nuevas minas", said_what="una mina")
+V.agent.understand = lambda q, saved, looks: dict(spec, countries=["IS"], said_title="Nuevas minas", said_what="una mina", titles=dict(es="Nuevas minas", pt="Novas minas"))
 r = V.ask(V.Ask(question="minas nuevas"))
 assert r["title"] == "Nuevas minas" and r["message"] == "Una mina" and V.load("_draft-" + r["go"])["title"] == spec["title"], "the answer is in their language, what is saved is not"
+late = V.ask(V.Ask(question="minas nuevas", sure=True))
+V.agent.understand = lambda q, saved, looks: dict(spec, countries=["IS"], since=2022, titles=dict(es="Nuevas minas", pt="Novas minas"))
+since = V.ask(V.Ask(question="minas nuevas desde 2022", sure=True))
+assert (late["titles"]["es"], since["titles"]["pt"], since["title"]) == ("Nuevas minas", "Novas minas desde 2022", spec["title"] + " since 2022"), "and the page can show the title in its own language"
+assert V.tile(V.load(late["id"]))["titles"]["pt"] == "Novas minas"
 V.agent.understand = lambda q, saved, looks: dict(spec)
 V.S.looks = None
 assert V.ask(V.Ask(lat=1, lon=2))["id"] == d["id"], "the same place again is free"
