@@ -470,6 +470,11 @@ The headline is a switch: "Find anywhere on Earth that [changed like this] [look
 - **Exact tags only:** "orchard" in Colombia gave oil palms as avocado examples, because the picture check cannot tell them apart. The agent now leaves out tags that mostly mean something else, and also looks for the local word.
 - **Avocados in Colombia** now gives 3 places from 1 example, all in the coffee region. The pictures cannot confirm the crop. Searches for one crop are the weak spot. How many examples pass the check changes from run to run: 5 in one, 1 in the next.
 
+- **Before a new search starts**, the page says what it understood and offers up to 3 smaller areas. Nothing is spent on the search until they say yes. A saved search opens at once. "Looks like" has no such step, because it takes seconds.
+- **While it runs**, the page shows three steps, a bar and about how long is left. The time is a guess from about ten runs (`LEFT` in `change/service.py`).
+- **When something breaks:** a search that fails runs once more by itself. After that it is saved as failed with the reason. A restart of the service picks up running searches, at most 4 starts each. Tested on December 29 by killing the service and reloading the page in the middle of a search. On Cloud Run, Cloud Tasks does the restarting, and searches saved as failed are the list to look through.
+- **A slow Gemini answer** once took 63 seconds to understand a question. It is now asked a second time after 12 seconds.
+
 Not built yet:
 
 - Sign in, removing a wrong example, and link previews.

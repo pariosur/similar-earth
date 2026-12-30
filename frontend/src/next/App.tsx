@@ -108,8 +108,32 @@ function useAsk() {
 }
 
 /** What the agent says back, with buttons when it asks something. */
-function Answer({ error, reply, pick }: { error: string; reply: Reply | null; pick: (option: string) => void }) {
+function Answer({ error, reply, pick, start }: { error: string; reply: Reply | null; pick: (option: string) => void; start?: (go: string) => void }) {
   if (!reply) return error ? <p role="alert" className="mt-4 text-[15px]">{error}</p> : null
+  if (reply.status === 'confirm')
+    return (
+      <div className="mt-4 rounded-[14px] bg-card p-4 md:p-5">
+        <p className="text-[13px] font-bold tracking-wide text-gold uppercase">Is this right?</p>
+        <p className="mt-1 text-lg font-bold">{reply.title}</p>
+        <p className="mt-1 text-[15px] text-soft">We will look for: {reply.message}</p>
+        <button className="btn btn-gold mt-4 w-full md:w-auto md:px-8" onClick={() => start?.(reply.go!)}>
+          Yes, search. About 2 minutes
+        </button>
+        {reply.options.length > 0 && (
+          <>
+            <p className="mt-4 text-[13px] text-soft">Or search a smaller area</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {reply.options.map((o) => (
+                <button key={o} className="btn h-auto min-h-11 py-2" onClick={() => pick(o)}>
+                  {o}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        <p className="mt-4 text-[13px] text-soft">Not what you meant? Change the words above and search again.</p>
+      </div>
+    )
   return (
     <div className="mt-4 rounded-[14px] bg-card p-4">
       <p className="font-semibold">{reply.message}</p>
@@ -184,7 +208,9 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
     )
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (text.trim().length > 2) send({ question: text, looks })
+    if (text.trim().length < 3) return
+    history.replaceState(null, '', '?' + new URLSearchParams({ q: text, ...(looks && { looks: '1' }) })) // a reload keeps the words
+    send({ question: text, looks })
   }
   return (
     <div className="flex min-h-dvh flex-col">
@@ -216,8 +242,13 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
           </button>
         </form>
         <div aria-live="polite" className="text-left">
-          {busy && <p className="mt-4 text-[15px] text-soft">Working out what you mean...</p>}
-          <Answer error={error} reply={reply} pick={(o) => send({ question: `${text} (${o})`, looks })} />
+          {busy && (
+            <p className="mt-4 flex items-center gap-2.5 text-[15px] text-soft">
+              <span className="size-3 flex-none animate-pulse rounded-full bg-gold" />
+              Working out what you mean. This usually takes 5 to 10 seconds.
+            </p>
+          )}
+          <Answer error={error} reply={reply} pick={(o) => send({ question: `${text} (${o})`, looks, sure: true })} start={(id) => send({ go: id })} />
         </div>
           <Link to={looks ? '?pick=1&looks=1' : '?pick=1'} className="btn mt-3 hover:bg-white/10 md:mx-auto md:mt-4 md:w-fit md:px-6">
             <Icon name="pin" />
@@ -257,17 +288,29 @@ const Page = ({ title, back, children }: { title: string; back: string; children
 
 function Working({ d }: { d: Search }) {
   const found = d.examples.length > 0
-  const row = (done: boolean, text: string) => (
-    <li className="flex items-center gap-2.5">
-      {done ? <span className="text-gold"><Icon name="done" /></span> : <span className="m-1 size-3 flex-none animate-pulse rounded-full bg-gold" />}
+  const checking = found && d.step.startsWith('Checked')
+  const { seconds = 0, left = 0 } = d
+  const row = (state: 'done' | 'now' | 'next', text: string) => (
+    <li className={`flex items-center gap-2.5 ${state === 'next' ? 'text-white/50' : ''}`} aria-current={state === 'now' ? 'step' : undefined}>
+      {state === 'done' ? <span className="text-gold"><Icon name="done" /></span> : <span className={`m-1 size-3 flex-none rounded-full ${state === 'now' ? 'animate-pulse bg-gold' : 'border border-white/40'}`} />}
       {text}
     </li>
   )
   return (
-    <section aria-live="polite" className="flex flex-col gap-3 rounded-[14px] bg-card p-4">
-      <ol className="flex flex-col gap-2 text-[15px] font-semibold">
-        {row(found, found ? `Found ${d.examples.length} real examples to learn from` : 'Looking for real examples')}
-        {found && row(false, d.places.length ? `${d.step}, ${d.places.length} look right so far` : 'Searching for places that changed the same way')}
+    <section className="flex flex-col gap-4 rounded-[14px] bg-card p-4 md:p-5">
+      <div>
+        <div className="flex justify-between gap-3 text-[15px]">
+          <p className="font-bold">Your search is running</p>
+          <p className="text-soft">{seconds > 200 ? 'Taking longer than usual' : left > 90 ? 'About 2 minutes left' : left > 45 ? 'About 1 minute left' : 'Less than a minute left'}</p>
+        </div>
+        <div role="progressbar" aria-label="Search progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((100 * seconds) / (seconds + left || 1))} className="mt-2.5 h-2 overflow-hidden rounded-full bg-white/10">
+          <div className="h-full rounded-full bg-gold transition-[width] duration-[2s] ease-linear" style={{ width: `${Math.max(3, (100 * seconds) / (seconds + left || 1))}%` }} />
+        </div>
+      </div>
+      <ol aria-live="polite" className="flex flex-col gap-2 text-[15px] font-semibold">
+        {row(found ? 'done' : 'now', found ? `Found ${d.examples.length} real examples to learn from` : d.step === 'Starting' ? 'Looking for real examples' : d.step)}
+        {row(checking ? 'done' : found ? 'now' : 'next', 'Search the satellite data for places that changed the same way')}
+        {row(checking ? 'now' : 'next', checking ? `${d.step}, ${d.places.length} look right so far` : 'Check each place in before and after pictures')}
       </ol>
       {found && (
         <ul className="flex gap-2 overflow-x-auto" aria-label="The examples">
@@ -278,7 +321,7 @@ function Working({ d }: { d: Search }) {
           ))}
         </ul>
       )}
-      <p className="text-[13px] text-soft">New searches take 1 to 4 minutes. You can close this page and come back to the same link.</p>
+      <p className="text-[13px] text-soft">You can reload or close this page. The search keeps running, and this link will show the results.</p>
     </section>
   )
 }
@@ -522,7 +565,7 @@ function MoreLikeThis({ p, changed }: { p: Place; changed: boolean }) {
         {busy ? 'Looking...' : 'More like this'}
       </button>
       <div aria-live="polite" className="order-last w-full empty:hidden">
-        <Answer error={error} reply={reply} pick={(question) => send({ question, lat: reply?.lat, lon: reply?.lon })} />
+        <Answer error={error} reply={reply} pick={(question) => send({ question, lat: reply?.lat, lon: reply?.lon, sure: true })} />
       </div>
     </>
   )
@@ -694,7 +737,7 @@ function PickPlace({ looks }: { looks: boolean }) {
         </div>
         <div aria-live="polite">
           {busy && <p className="text-sm text-soft">Looking at this spot...</p>}
-          <Answer error={error} reply={reply} pick={(question) => send({ question, lat: reply?.lat, lon: reply?.lon })} />
+          <Answer error={error} reply={reply} pick={(question) => send({ question, lat: reply?.lat, lon: reply?.lon, sure: true })} />
         </div>
       </div>
     </main>

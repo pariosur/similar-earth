@@ -45,6 +45,8 @@ DAY_LIMIT = float(os.environ.get("CHANGE_DAY_LIMIT", 5))  # dollars
 HOLD = 0.65  # kept free for each running search, the most one should cost
 ENOUGH = 5  # with fewer examples than this, borrow from saved searches for the same thing elsewhere
 FIRST, MOST = 10, S.SHOWN  # places shown at first, and after asking for more
+TRIES = 2  # a search that breaks is run once more by itself
+LEFT = 120, 70, 45, 20  # seconds: a whole search, and at least this much left in each step. From about ten runs
 DATED = 2019  # the first pictures are from the summer of 2018, so "since 2019" needs no date check
 EACH = 3  # places from one country when the area is big, or a worldwide search shows only India
 HOME = ["newly-flooded-reservoir-behind-a-dam-tr", "gold-mine-pe", "new-residential-neighborhood-built-on-desert-sand-eg", "solar-farm-world",
@@ -129,6 +131,9 @@ def public(d):
     """What a visitor may see. Never the question as it was typed, or who asked."""
     out = {k: d[k] for k in ("id", "status", "step", "title", "what", "countries", "since", "note", "updated")}
     out["mode"] = d.get("mode", "changed")
+    if d["status"] == "running" and d.get("started"):
+        out["seconds"] = round(time.time() - d["started"])
+        out["left"] = max(LEFT[0] - out["seconds"], LEFT[1 if not d["examples"] else 2 if not d["step"].startswith("Checked") else 3])
     out["examples"] = [{k: e[k] for k in ("name", "lat", "lon", "source")} for e in d["examples"]]
     places = [dict({k: p.get(k) for k in ("place", "lat", "lon", "change", "warmer", "old", "like")}, **names.near(p["lat"], p["lon"], tuple(d["countries"])))
               for p in d["places"] if len(d["flags"].get(p["place"], [])) < FLAGS]
@@ -147,6 +152,7 @@ def borrowed(d):
 def work(name):
     """Runs one search. Safe to run again after a crash: picture answers are kept, so they are not paid for twice."""
     d = load(name)
+    d["tries"] = d.get("tries", 0) + 1
 
     def step(text, **more):
         with lock:
@@ -155,10 +161,12 @@ def work(name):
 
     def shown(yes):
         return [dict(place=str(c["id"]), lat=c["lat"], lon=c["lon"], change=c["change"], old=c.get("old", False)) for c in yes]
+    if d["tries"] > TRIES + 2:  # it keeps taking the service down with it, so do not start it again after every restart
+        return step("Failed", status="failed", note="Something went wrong. Please try again.")
     try:
         if not d["examples"]:
             step("Looking for real examples")
-            r = agent.examples(d["spec"])
+            r = agent.examples(d["spec"], count=lambda n, of: step(f"Checking {of} likely examples, {n} confirmed"))
             settle()
             if r.get("down") and not r["good"] and not borrowed(d):
                 return step("Failed", status="failed", note="The map service we use to find examples is not answering. Please try again in a few minutes.")
@@ -184,10 +192,13 @@ def work(name):
         step("Done", status="done", **({} if fresh(d) or not d["places"] else dict(note=f"Everything we found looks older than {d['since']}.")))
     except Exception as e:
         print("search", name, "failed:", repr(e)[:500], flush=True)
+        if d["tries"] < TRIES:
+            step("Something broke, trying again", error=repr(e)[:500])
+            return work(name)
         if d["want"] > FIRST and len(fresh(d)) >= FIRST:  # asking for more must not lose the ones already there
             step("Done", status="done", want=FIRST, note="Could not look for more just now. Please try again.")
         else:
-            step("Failed", status="failed", note="Something went wrong. Please try again.")
+            step("Failed", status="failed", error=repr(e)[:500], note="Something went wrong. Please try again.")
     finally:
         settle()
 
@@ -249,6 +260,8 @@ class Ask(BaseModel):
     changed: bool = False
     looks: bool | None = None  # which of the two they picked on the home page. Only a hint
     of: str = Field("", max_length=130)  # a saved change search, to see it from a later year
+    sure: bool = False  # start at once, without showing first what we understood
+    go: str = Field("", max_length=130)  # yes to what we understood
     since: int = Field(agent.BEFORE, ge=agent.BEFORE, le=agent.AFTER)
 
 
@@ -323,8 +336,8 @@ def old_map(map_id: uuid.UUID):
     return looks_any(f"map-{map_id}", m["title"][:100], pins)
 
 
-def begin_search(spec):
-    """Shows the saved search for this change, area and start year, or starts it."""
+def begin_search(spec, sure=True):
+    """Shows the saved search for this change, area and start year, or starts it. If not sure, it first says what it would look for."""
     spec["since"] = spec["since"] if spec["since"] > DATED else agent.BEFORE
     base = name_of(spec["what"], spec["countries"], spec.get("region", ""))
     late = spec["since"] > DATED
@@ -335,10 +348,13 @@ def begin_search(spec):
             return public(d)
         if not room():
             raise HTTPException(429, "Today's limit for new searches is reached. Saved searches still work.")
+        if not sure:
+            save(f"_draft-{name}", spec)
+            return dict(status="confirm", go=name, title=spec["title"] + f" since {spec['since']}" * late, message=spec["what"][:1].upper() + spec["what"][1:], options=spec["narrower"][:3])
         # the same search from another year has the same examples, and its picture checks are already paid for
         twin = next((o["examples"] for o in everything() if o["id"].split("-since-")[0] == base and o["examples"]), [])
         d = dict(id=name, status="running", step="Starting", title=spec["title"] + f" since {spec['since']}" * late, what=spec["what"],
-                 countries=spec["countries"], since=spec["since"], note="", spec=spec, examples=twin, places=[], want=FIRST, flags={}, updated=time.time())
+                 countries=spec["countries"], since=spec["since"], note="", spec=spec, examples=twin, places=[], want=FIRST, flags={}, started=time.time(), updated=time.time())
         save(name, d)
     start(name)
     return public(d)
@@ -348,6 +364,11 @@ def begin_search(spec):
 def ask(q: Ask):
     if spend(0) >= DAY_LIMIT:
         raise HTTPException(429, "Today's limit for new searches is reached. Saved searches still work.")
+    if q.go:
+        spec = load(f"_draft-{q.go}") if re.fullmatch(r"[a-z0-9-]+", q.go) else None
+        if not spec:
+            raise HTTPException(404, "Please type your search again.")
+        return begin_search(spec)
     if q.of:
         d = find(q.of)
         if d.get("mode") == "looks":
@@ -367,7 +388,11 @@ def ask(q: Ask):
         return looks(dict(name=near, lat=q.lat, lon=q.lon), f"Places like the land {near[0].lower() + near[1:]}" if near.startswith("Near ") else f"Places like {near}")
     if len(question) < 3:
         raise HTTPException(422, "Please describe a place or a change.")
-    spec = agent.understand(question, {d["what"] for d in everything() if d["what"] and d["status"] in ("running", "done")}, q.looks)
+    try:
+        spec = agent.understand(question, {d["what"] for d in everything() if d["what"] and d["status"] in ("running", "done")}, q.looks)
+    except Exception as e:
+        print("understand failed:", repr(e)[:300], flush=True)
+        raise HTTPException(503, "This is taking too long right now. Please try again.")
     spend(spec["cost"])
     if spec["decision"] != "search":
         return dict(status=spec["decision"], message=spec["message"], options=spec["options"])
@@ -383,7 +408,7 @@ def ask(q: Ask):
         return looks(best, spec["title"], spec["countries"], spec["without"], how, spec["min_c"], spec["max_c"], spec["by_min"], spec["by_max"])
     if point:  # the place they picked is one of the examples, and it is checked like the others
         spec["known"].insert(0, dict(name=names.near(q.lat, q.lon)["name"], lat=q.lat, lon=q.lon, half=(160, 160)))
-    return begin_search(spec)
+    return begin_search(spec, q.sure)
 
 
 def find(name):
@@ -444,7 +469,7 @@ def more(name: str):
         go = len(fresh(d)) < MOST and d.get("pool") != []
         if go and not room():
             raise HTTPException(429, "Today's limit for new searches is reached. Please try again tomorrow.")
-        d.update(want=MOST, note="", **(dict(status="running", step="Looking for more") if go else {}))
+        d.update(want=MOST, note="", tries=0, started=time.time(), **(dict(status="running", step="Looking for more") if go else {}))
         save(name, d)
     if go:
         start(name)

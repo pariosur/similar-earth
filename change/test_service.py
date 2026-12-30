@@ -11,11 +11,11 @@ from fastapi import HTTPException
 import service as V
 
 spec = dict(cost=.002, decision="search", mode="changed", message="", options=[], what="a gold mine", title="New gold mines in Peru",
-            countries=["PE"], since=2018, lookalikes=["quarries"])
+            countries=["PE"], since=2018, lookalikes=["quarries"], narrower=["Madre de Dios"])
 runs, tables = [], []
 
 
-def examples(s, n=6):
+def examples(s, n=6, count=None):
     runs.append(s["countries"])
     V.judge.bill[0] += .1
     return dict(good=[dict(name="x", lat=len(runs), lon=i, source="", vector=np.ones((2, 64)) * i) for i in range(n)], cost=.1)
@@ -39,7 +39,7 @@ V.agent.understand = lambda q, saved, looks: dict(spec)
 V.agent.examples, V.S.search = examples, search
 V.names.near = lambda lat, *_: dict(name="Near X", region=f"R{lat}", country="C")
 V.start = lambda name: V.work(name)  # at once, not in a thread
-ask, visitor = lambda: V.ask(V.Ask(question="secret words")), lambda ip: SimpleNamespace(client=SimpleNamespace(host=ip))
+ask, visitor = lambda: V.ask(V.Ask(question="secret words", sure=True)), lambda ip: SimpleNamespace(client=SimpleNamespace(host=ip))
 
 
 def refused(f, code):
@@ -50,10 +50,21 @@ def refused(f, code):
     return False
 
 
+calls = []
+def hangs():
+    calls.append(1)
+    return V.time.sleep(1) if len(calls) == 1 else "quick"
+assert V.agent.hurry(hangs, .1, 3) == "quick", "a call that hangs is asked again"
+assert V.agent.hurry(lambda: calls.append(1) or (5 if len(calls) == 4 else 1 / 0), .1, 3) == 5, "and one that breaks"
+
+d = V.ask(V.Ask(question="secret words"))
+assert (d["status"], d["go"], d["options"], V.saved(), runs) == ("confirm", "gold-mine-pe", ["Madre de Dios"], [], []), "it asks before it spends"
+assert refused(lambda: V.ask(V.Ask(go="nothing-like-it")), 404) and refused(lambda: V.ask(V.Ask(go="../x")), 404)
+assert V.ask(V.Ask(go=d["go"]))["id"] == "gold-mine-pe" and runs == [["PE"]]
 name = ask()["id"]
 d = V.one(name)
 assert (name, d["status"], len(d["places"])) == ("gold-mine-pe", "done", 3), d
-assert abs(V.spend(0) - (.002 + .1 + .15)) < 1e-9, "each check is charged once"
+assert abs(V.spend(0) - (2 * .002 + .1 + .15)) < 1e-9, "each check is charged once"
 assert "secret" not in str(V.load(name)) and "spec" not in d and "vector" not in str(d)
 ask()
 assert len(runs) == 1, "a saved search is not run again"
@@ -65,12 +76,12 @@ assert [p["place"] for p in V.one(name)["places"]] == ["1", "2"]
 assert refused(lambda: V.flag(name, V.Flag(place="99"), visitor("1")), 404) and refused(lambda: V.one("../x"), 404)
 
 spec.update(countries=["CL"])
-V.agent.examples = lambda s: examples(s, 2)
+V.agent.examples = lambda s, count: examples(s, 2)
 name = ask()["id"]
 assert tables[-1] == ("change.world", 8, 2) and "less certain" in V.one(name)["note"], "few examples: borrow from the same change elsewhere"
 
 spec.update(countries=[], what="a dam")
-V.agent.examples = lambda s: examples(s, 0)
+V.agent.examples = lambda s, count: examples(s, 0)
 assert V.one(ask()["id"])["status"] == "none"
 V.agent.examples = examples
 ask()
@@ -101,7 +112,16 @@ assert not V.one("gold-mine-pe")["more"], "nothing more to find"
 
 V.S.search = lambda *a, **k: 1 / 0
 spec.update(countries=["BO"])
-assert V.one(ask()["id"])["status"] == "failed"
+name = ask()["id"]
+assert (V.one(name)["status"], V.load(name)["tries"], V.load(name)["error"][:4]) == ("failed", 2, "Zero"), "it tries twice, and keeps the reason"
+once = [1 / 1, 0]
+V.S.search = lambda *a, **k: 1 / once.pop() if len(once) == 2 else search(*a, **k)
+assert V.one(ask()["id"])["status"] == "done", "one hiccup is not a failed search"
+with V.lock:
+    V.save("loop", dict(V.load(name), id="loop", status="running", tries=9))
+V.work("loop")
+assert V.one("loop")["status"] == "failed", "a search that kills the service is not started forever"
+os.remove(f"{V.SAVED}/loop.json")
 
 V.start = lambda name: V.compare(name) if V.load(name).get("mode") == "looks" else V.work(name)
 V.S.looks = lambda *a, n, **k: [dict(row=i, col=0, lat=float(i), lon=1.0, score=1, warmer=1.5) for i in range(n)]
@@ -150,7 +170,7 @@ real = V.S.bq
 V.S.bq = lambda sql: [["", "w900000000@2", "1", "1", "0.99", "0.99", "1.01", "1.01", None, "0"], ["", "w9@1", "1", "1", "0.99", "0.99", "1.01", "1.01", "2015", "0"]]
 assert [p["source"] for p in V.agent.in_table(dict(tags=[[dict(key="landuse", value="orchard")]], countries=["CO"]))] == ["https://www.openstreetmap.org/way/900000000"], "not the one dated 2015"
 V.S.bq = real
-V.S.search, V.agent.examples = search, lambda s: dict(good=[], down=True)
+V.S.search, V.agent.examples = search, lambda s, count: dict(good=[], down=True)
 spec.update(what="a pier", countries=["PT"])
 d = V.one(ask()["id"])
 assert (d["status"], "try again" in d["note"]) == ("failed", True), "a map server that is down is not the same as no examples"
@@ -172,7 +192,7 @@ assert (d["status"], d["options"], d["lat"]) == ("ask", ["New mines in C", "New 
 assert V.ask(V.Ask(lat=0, lon=2, changed=True))["status"] == "refuse"
 V.S.search = search
 spec.update(countries=["PY"], known=[])
-assert V.load(V.ask(V.Ask(question=d["options"][0], lat=1.001, lon=2))["id"])["spec"]["known"][0]["lat"] == 1.001, "the picked place is an example"
+assert V.load(V.ask(V.Ask(question=d["options"][0], lat=1.001, lon=2, sure=True))["id"])["spec"]["known"][0]["lat"] == 1.001, "the picked place is an example"
 V.S.search = lambda *a, **k: 1 / 0
 
 V.spend(2.5 - V.spend(0))

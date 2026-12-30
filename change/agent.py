@@ -17,7 +17,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 
 import numpy as np
 
@@ -81,7 +81,7 @@ SCHEMA = obj(
     decision={"type": "STRING", "enum": ["search", "ask", "refuse"]},
     message=STR, options=arr(STR), what=STR, lookalikes=arr(STR), title=STR, countries=arr(STR), region=STR, box=arr(NUM), example_countries=arr(STR), since=NUM,
     tags=arr(arr(obj(key=STR, value=STR))),
-    known=arr(obj(name=STR, lat=NUM, lon=NUM)),
+    narrower=arr(STR), known=arr(obj(name=STR, lat=NUM, lon=NUM)),
     spots=arr(obj(name=STR, lat=NUM, lon=NUM)), without=arr(STR),
     climate={"type": "STRING", "enum": ["any", "warmer", "colder"]}, by_min=dict(NUM, nullable=True), by_max=dict(NUM, nullable=True),
     min_c=dict(NUM, nullable=True), max_c=dict(NUM, nullable=True))
@@ -104,6 +104,7 @@ box: for a region, its west, south, east and north limits in degrees. If its sha
 example_countries: if countries is empty, 4 countries where this has happened often since 2018. Otherwise empty.
 since: the first year they care about, from 2018 to 2025, such as 2021 for "since 2021" and 2022 for "after 2021". Use 2018 if they do not say.
 tags: 1 to 4 ways that OpenStreetMap maps this thing. Each is a list of key and value pairs that must all match. Use real, common tags, most specific first. Use one pair when it says enough: crop=avocado, not landuse=orchard with crop=avocado. Leave out a tag that is mostly used for other things that look alike from above: for avocados use crop, trees and produce, but never landuse=orchard alone, because most of those are other trees. If people there would tag it with a local word, add that as its own way, such as crop=aguacate for avocados in Colombia.
+narrower: for "changed", if the area is a big country, a big region or the whole world, 3 smaller areas inside it where this happened most, such as "Sierra Nevada" for fires in California. Only names. Otherwise empty.
 known: up to 12 real places where this appeared after 2018, inside the area asked for, with your best coordinates. If you know few exact ones, add districts or towns where many of them appeared, with the coordinates of that land and not of the town. Only ones you are confident about. May be empty.
 The rest is for "looks" only. For "changed" use null, empty lists and "any".
 spots: 4 points on land that show what people picture when they name this place, best first, at least 5 km apart. For a region, choose the famous landscape in it, such as the hills of Val d'Orcia for Tuscany, never its middle or its outskirts. Keep away from factories, main roads and towns unless they ask for a town. If they describe a landscape without naming a place, choose well-known examples of it. name says which spot it is, such as "Val d'Orcia, Tuscany".
@@ -204,11 +205,26 @@ def inside(p, box):
     return not box or (box[0] <= p["lon"] <= box[2] and box[1] <= p["lat"] <= box[3])
 
 
+def hurry(ask, slow=12, limit=40):
+    """Someone is waiting, and now and then a call hangs. Ask a second time after 12 seconds and take whichever answers first."""
+    ex = ThreadPoolExecutor(2)
+    try:
+        jobs = [ex.submit(ask)]
+        if not wait(jobs, slow).done or jobs[0].exception():
+            jobs.append(ex.submit(ask))
+        for j in as_completed(jobs, limit - slow):
+            if not j.exception():
+                return j.result()
+        raise jobs[-1].exception()
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+
+
 def understand(question, saved=(), looks=None):
     """saved: things people searched for before. Using the same words for the same thing finds the saved search instead of paying again."""
-    same = f'\nIf one of these means the same as what they ask for, use it word for word as "what": {json.dumps(sorted(saved)[:300])}' if saved else ""
+    same = f'\nIf one of these means exactly what they ask for, including what was there in 2018 if they say so, use it word for word as "what": {json.dumps(sorted(saved)[:300])}' if saved else ""
     page = "" if looks is None else f'\nThey picked "{"looks" if looks else "changed"}" on the page. Go by the question if it clearly means the other one.'
-    out, cost, seconds = gemini(PROMPT + json.dumps(question[:500]) + f"\nThis year is {time.gmtime().tm_year}." + page + same, SCHEMA)
+    out, cost, seconds = hurry(lambda: gemini(PROMPT + json.dumps(question[:500]) + f"\nThis year is {time.gmtime().tm_year}." + page + same, SCHEMA))
     # everything below goes into a map query, so keep only what a tag or a country code can hold
     for k in ("countries", "example_countries", "without"):
         out[k] = [c.upper() for c in out[k] if re.fullmatch(r"[A-Za-z]{2}", c)]
@@ -388,7 +404,7 @@ def done_by(jobs, seconds):
         pass
 
 
-def examples(spec, log=lambda *_: None):
+def examples(spec, log=lambda *_: None, count=lambda *_: None):
     """Up to WANT places where it really appeared, each with a "yes" from the picture check."""
     t0 = time.time()
     osm, down = mapped(spec)
@@ -398,6 +414,7 @@ def examples(spec, log=lambda *_: None):
     pool = changed(places) if places else []
     log(f"{len(pool)} places to check", time.time() - t0)
     good, bad, cost = [], [], 0.0
+    count(0, len(pool))
     ex = ThreadPoolExecutor(16)
     jobs = {ex.submit(check, p["lon"], p["lat"], spec["what"], spec["lookalikes"]): p for p in pool}
     for j in done_by(jobs, 90):
@@ -408,6 +425,7 @@ def examples(spec, log=lambda *_: None):
         p.update(answer=r["answer"], change_text=r["change"])
         if r["answer"] == "yes":
             good.append(p)
+            count(len(good), len(pool))
             log(f"yes: {p['name'] or 'unnamed'} ({p['lat']:.4f}, {p['lon']:.4f}) {r['change']}", time.time() - t0)
         elif r["answer"] == "no":
             bad.append(p)

@@ -26,6 +26,9 @@ export interface Search {
   examples: { name: string; lat: number; lon: number; source: string }[]
   places: Place[]
   more: boolean
+  /** While it runs: how long it has been going, and about how long is left. */
+  seconds?: number
+  left?: number
 }
 
 export interface Saved {
@@ -39,9 +42,12 @@ export interface Saved {
   home: number | null
 }
 
-/** The agent did not search. It asks something back, or says why it cannot. */
+/** The agent did not search. It asks something back, says what it is about to look for, or says why it cannot. */
 export interface Reply {
-  status: 'ask' | 'refuse'
+  status: 'ask' | 'refuse' | 'confirm'
+  title?: string
+  /** Send this back to start the search. */
+  go?: string
   message: string
   options: string[]
   lat?: number
@@ -59,7 +65,7 @@ async function call<T>(path: string, body?: object): Promise<T> {
   throw new Error(typeof detail === 'string' ? detail : 'Something went wrong. Please try again.')
 }
 
-export const ask = (q: { question?: string; lat?: number; lon?: number; changed?: boolean; looks?: boolean; of?: string; since?: number }) => call<Search | Reply>('/changes', q)
+export const ask = (q: { question?: string; lat?: number; lon?: number; changed?: boolean; looks?: boolean; of?: string; since?: number; sure?: boolean; go?: string }) => call<Search | Reply>('/changes', q)
 export const saved = () => call<Saved[]>('/changes')
 export const more = (id: string) => call<Search>(`/changes/${id}/more`, {})
 export const flag = (id: string, place: string) => call(`/changes/${id}/flag`, { place })
