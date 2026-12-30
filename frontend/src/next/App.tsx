@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { useIsMobile } from '../hooks/useIsMobile'
-import { ask, find, flag, go, more, oldMap, near, picture, saved, signOut, useAddress, useMe, useSearch, type Place, type Reply, type Saved, type Search } from './api'
+import { allow, ask, disconnect, find, flag, go, more, oldMap, near, picture, saved, signOut, useAddress, useMe, useSearch, wants, type Place, type Reply, type Saved, type Search } from './api'
 import { GoogleButton } from './GoogleButton'
 import type { Dot } from './MapView'
 
@@ -854,12 +854,25 @@ function MySearches() {
       ) : (
         me.email && <p className="mt-6 text-[15px]">Nothing here yet. Searches you start or ask for will show up here.</p>
       )}
+      {me.apps.length > 0 && (
+        <section className="mt-12 max-w-[560px]">
+          <h2 className="text-lg font-bold">Connected apps</h2>
+          <ul className="mt-2 border-t border-line">
+            {me.apps.map((x) => (
+              <li key={x.id} className="flex items-center justify-between gap-3 border-b border-line py-2 text-[15px]">
+                <span className="min-w-0 break-words">{x.name} <span className="text-soft">since {new Date(x.at * 1000).toLocaleDateString('en', { day: 'numeric', month: 'long', year: 'numeric' })}</span></span>
+                <button className="btn h-11 flex-none" onClick={() => disconnect(x.id).catch((e: Error) => setError(e.message))}>Disconnect</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {me.email && (
         <section className="mt-12 flex flex-wrap items-center gap-3 border-t border-fg/10 pt-6">
           <button className="btn px-6" onClick={() => leave(false)}>Sign out</button>
           {sure ? (
             <>
-              <p className="text-[15px]">Delete your account and this list? The searches themselves stay public, without your name.</p>
+              <p className="text-[15px]">Delete your account, this list and what you asked through connected apps? The searches themselves stay public, without your name.</p>
               <button className="btn px-6" onClick={() => leave(true)}>Yes, delete my account</button>
               <button className="btn px-6" onClick={() => setSure(false)}>Keep it</button>
             </>
@@ -873,14 +886,57 @@ function MySearches() {
   )
 }
 
+/** An app, such as Claude, wants to use the connector as this person. The other side is change/apps.py. */
+function Allow({ id }: { id: string }) {
+  const me = useMe()
+  const [app, setApp] = useState<{ app: string; to: string }>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    wants(id).then(setApp, (e: Error) => setError(e.message))
+  }, [id])
+  const answer = (yes: boolean) => {
+    setBusy(true)
+    allow(id, yes).then(({ to }) => location.assign(to), (e: Error) => {
+      setError(e.message)
+      setBusy(false)
+    })
+  }
+  if (error) return <Simple title="Connect an app"><p role="alert" className="mt-4 text-[15px]">{error}</p></Simple>
+  if (!app || !me) return <Simple title="Connect an app"><p className="mt-4 text-soft">Loading...</p></Simple>
+  return (
+    <Simple title={`Connect ${app.app}`}>
+      <section className="mt-4 flex max-w-[560px] flex-col gap-4 rounded-[14px] bg-card p-4 text-[15px] leading-relaxed md:p-5">
+        <p><b>{app.app}</b> will be able to open the saved searches and their pictures for you.</p>
+        <p><b>We keep what you ask through it</b> and the searches it opens, with your account. It shows us what people look for. You can disconnect it, or delete your account and all of this, in My searches.</p>
+        {me.email ? (
+          <>
+            <p className="text-soft">Signed in as {me.email}. Next you go back to <b className="break-all text-fg">{app.to}</b>. If you did not start this, press Cancel.</p>
+            <div className="flex flex-wrap gap-3">
+              <button className="btn btn-gold px-8" disabled={busy} onClick={() => answer(true)}>Allow</button>
+              <button className="btn px-6" disabled={busy} onClick={() => answer(false)}>Cancel</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-soft">Sign in first.</p>
+            <GoogleButton client={me.client} done={() => {}} />
+          </>
+        )}
+      </section>
+    </Simple>
+  )
+}
+
 const RULES = [
   ['What everybody can see', 'Every search has a public page with a title written by AI, the places found and the pictures. It never says who asked, and it does not show your exact words.'],
   ['What we send to others', 'Your question goes to Google Gemini, which works out what to look for. The search runs on Google Cloud. If you open a map, your browser loads it from Esri, and the lettering of this site comes from Google Fonts.'],
   ['If you sign in', 'We keep the account number Google gives us, your name, your email and the list of your searches. We do not get your password. We do not send you email, and we do not sell or share any of this.'],
+  ['If you connect an app', 'When you use our connector in Claude or another app, we keep what you ask through it, the searches it opens and the name of the app, with your account. We use this to see what people look for and to make the searches better. We do not see the rest of your chat. You can disconnect the app in My searches.'],
   ['Cookies', 'One cookie, set when you start your first new search or sign in. It keeps you signed in for up to 90 days and counts your searches. No ads.'],
   ['Counting visits', 'We count visits with Cloudflare Web Analytics. It uses no cookies and does not store your network address. Our servers also keep a log of the pages opened and the network address, for up to 30 days, to fix problems.'],
   ['Limits', 'Your network address is used for one day to limit how many new searches come from the same place without an account. If you report a wrong place, we keep a scrambled code made from it, so one person cannot report twice.'],
-  ['Deleting', 'Open My searches and press Delete my account. Your name, email and list are removed at once. The searches stay public, because nothing in them says who asked.'],
+  ['Deleting', 'Open My searches and press Delete my account. Your name, email, list, connected apps and what you asked through them are removed at once. The searches stay public, because nothing in them says who asked.'],
 ]
 
 const Privacy = () => (
@@ -925,37 +981,37 @@ const CHATS: [string, ReactNode[], string?][] = [
   ['Claude', [
     <>Open <a className="underline" href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">Claude&apos;s connectors page</a>.</>,
     <>Click <b>Add</b>, then <b>Add custom connector</b>.</>,
-    <>Paste the address and choose <b>No sign-in</b>. On a Team or Enterprise plan, an owner adds it first.</>,
+    <>Paste the address, keep <b>OAuth</b> as the sign-in method, and sign in with Google when it asks. On a Team or Enterprise plan, an owner adds it first.</>,
   ]],
   ['ChatGPT', [
     <>Open <a className="underline" href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">ChatGPT&apos;s plugins page</a> on the web. OpenAI offers this on Business, Enterprise and Edu plans, and an admin may have to do it.</>,
     <>Click the plus button, then <b>Add custom MCP server</b>.</>,
-    <>Paste the address as the <b>Server URL</b>, choose <b>No authentication</b>, then <b>Create as a plugin</b>.</>,
-    <>Install it, start a new chat, type <b>@</b> and pick it.</>,
+    <>Paste the address as the <b>Server URL</b>, choose <b>OAuth</b>, then <b>Create as a plugin</b>.</>,
+    <>Install it, sign in with Google, start a new chat, type <b>@</b> and pick it.</>,
   ]],
   ['Mistral Vibe (Le Chat)', [
     <>Open <b>Connectors</b> and click <b>Add Connector</b>.</>,
     <>Pick the <b>Custom MCP Connector</b> tab and name it <b>similar-earth</b>.</>,
-    <>Paste the address as the <b>Server URL</b> and click <b>Connect</b>.</>,
+    <>Paste the address as the <b>Server URL</b>, click <b>Connect</b> and sign in with Google.</>,
   ]],
   ['LM Studio, for models on your own computer', [
     <>In the right sidebar, open the <b>Program</b> tab.</>,
-    <>Click <b>Install</b>, then <b>Edit mcp.json</b>, and add this:</>,
+    <>Click <b>Install</b>, then <b>Edit mcp.json</b>, and add this. Your browser opens to sign in.</>,
   ], JSON_FILE],
   ['LibreChat', [
     <>In the <b>MCP Servers</b> panel, click the plus button.</>,
     <>Give it a name, paste the address and keep <b>Streamable HTTPS</b>.</>,
-    <>Under <b>Method</b> choose <b>None (Auto-detect)</b>, tick that you trust it, then click <b>Create</b>.</>,
+    <>Under <b>Method</b> choose <b>None (Auto-detect)</b>, tick that you trust it, then click <b>Create</b> and sign in with Google.</>,
   ]],
 ]
 const TOOLS: [string, ReactNode[], string?][] = [
-  ['Claude Code', [], `claude mcp add --transport http similar-earth ${MCP}`],
-  ['Codex', [], `codex mcp add similar-earth --url ${MCP}`],
-  ['Gemini CLI', [], `gemini mcp add --transport http similar-earth ${MCP}`],
-  ['opencode', [], `opencode mcp add similar-earth --url ${MCP}`],
+  ['Claude Code', [], `claude mcp add --transport http similar-earth ${MCP} && claude mcp login similar-earth`],
+  ['Codex', [], `codex mcp add similar-earth --url ${MCP} && codex mcp login similar-earth`],
+  ['Gemini CLI', [<>Run this, then type <code>/mcp auth similar-earth</code> inside Gemini CLI to sign in.</>], `gemini mcp add --transport http similar-earth ${MCP}`],
+  ['opencode', [], `opencode mcp add similar-earth --url ${MCP} && opencode mcp auth similar-earth`],
   ['Goose', [], `goose session --with-streamable-http-extension "${MCP}"`],
-  ['VS Code', [<>Run <b>MCP: Add Server</b> from the Command Palette.</>, <>Choose <b>HTTP</b> and paste the address.</>]],
-  ['Grok Build (Cursor)', [<>Add this to <code>~/.cursor/mcp.json</code>:</>], JSON_FILE],
+  ['VS Code', [<>Run <b>MCP: Add Server</b> from the Command Palette.</>, <>Choose <b>HTTP</b>, paste the address, and sign in when it asks.</>]],
+  ['Grok Build (Cursor)', [<>Add this to <code>~/.cursor/mcp.json</code>, and sign in when it asks.</>], JSON_FILE],
 ]
 
 const Apps = ({ list, open }: { list: typeof CHATS; open?: string }) => (
@@ -967,7 +1023,8 @@ const Apps = ({ list, open }: { list: typeof CHATS; open?: string }) => (
           <span aria-hidden="true" className="text-xl leading-none text-soft group-open:rotate-45">+</span>
         </summary>
         <div className="pb-5">
-          {steps.length > 0 && <ol className="flex list-decimal flex-col gap-1.5 pl-5">{steps.map((x, i) => <li key={i}>{x}</li>)}</ol>}
+          {steps.length === 1 && <p>{steps[0]}</p>}
+          {steps.length > 1 && <ol className="flex list-decimal flex-col gap-1.5 pl-5">{steps.map((x, i) => <li key={i}>{x}</li>)}</ol>}
           {paste && <Copy text={paste} />}
         </div>
       </details>
@@ -981,7 +1038,7 @@ const Connect = () => (
     <div className="mt-3 flex max-w-[680px] flex-col gap-9 text-[15px] leading-relaxed">
       <section>
         <p className="text-soft">
-          Use our saved searches inside Claude, ChatGPT and other apps. Ask about places that changed, and get the places, their pictures before and after, and links. Free, and no account needed here.
+          Use our saved searches inside Claude, ChatGPT and other apps. Ask about places that changed, and get the places, their pictures before and after, and links. Free. You sign in with Google when you connect it.
         </p>
         <h2 className="mt-7 text-lg font-bold">The address</h2>
         <Copy text={MCP} />
@@ -999,7 +1056,7 @@ const Connect = () => (
       <section>
         <h2 className="text-lg font-bold">For developers</h2>
         <Apps list={TOOLS} />
-        <p className="mt-5">For any other MCP client, use the address with the Streamable HTTP transport and no authentication. There are three tools:</p>
+        <p className="mt-5">For any other MCP client, use the address with the Streamable HTTP transport. It signs in with OAuth and registers itself, so there is no client ID to fill in. There are three tools:</p>
         <dl className="mt-3 flex flex-col gap-2">
           {[['list_searches', 'every saved search'], ['get_search', 'the places in one search, with coordinates and links'], ['see_place', 'the pictures of one place']].map(([name, what]) => (
             <div key={name}><dt className="inline"><code className="font-semibold">{name}</code></dt> <dd className="inline text-soft">{what}</dd></div>
@@ -1020,6 +1077,8 @@ export function App() {
   const old = a.get('map')
   if (old && old.length > 8) return <OldMap id={old} />
   if (a.has('mine')) return <MySearches />
+  const wish = a.get('allow')
+  if (wish) return <Allow key={wish} id={wish} />
   if (a.has('connect')) return <Connect />
   if (a.has('privacy')) return <Privacy />
   if (a.has('pick')) return <PickPlace looks={a.has('looks')} />

@@ -630,7 +630,9 @@ A change search takes minutes, so `start_change_search` never waits for the resu
 
 Treat questions from keys as untrusted text, with the same 500 character limit as the site.
 
-**First step built on December 29, 2026, in `change/connector.py`.** Pablo chose the connector only, and no API for now. It reads saved searches and shows their pictures, without an account. Claude, given only this connector, answered "find new solar farms in Chile" and "show me new gold mines in Peru" with links and the warning. Starting a new search from it comes next. Claude signs in to connectors with OAuth, so that step needs our own small sign-in server on top of the Google sign-in, or a personal key.
+**First step built on December 29, 2026, in `change/connector.py`.** Pablo chose the connector only, and no API for now. It reads saved searches and shows their pictures. Claude, given only this connector, answered "find new solar farms in Chile" and "show me new gold mines in Peru" with links and the warning. Starting a new search from it comes next.
+
+**Sign-in added on December 30, 2026, in `change/apps.py`.** Pablo decided that everybody signs in to use the connector, and that we keep what they ask through it. The approval screen and the privacy page say so. Apps register themselves and sign in with OAuth, on top of the Google sign-in. Codex and Claude Code were tested for real. `change/asked.py` lists what people asked.
 
 Check before building: how assistants currently sign in to remote MCP connectors. If a personal key is not enough for the main ones, use the Google sign-in from phase 6.
 

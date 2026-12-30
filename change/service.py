@@ -13,7 +13,8 @@ GET  /near?lat=1&lon=2, /find?q=Cusco  the town at a point, and the point of a t
 GET, POST, DELETE /me                  their searches and how many are left, sign in, and sign out. DELETE /me?forget=true deletes the account
 POST /changes/ID/more                  up to 20 places instead of 10
 POST /changes/ID/flag {"place": "..."} "this is not one"
-POST /mcp                              the same saved searches, for AI assistants. See connector.py
+POST /mcp                              the same saved searches, for AI assistants. See connector.py. Signing in for them is in apps.py
+GET, POST /allow/ID                    what an app that wants to connect is called, and yes or no
 GET  /changes/ID/PLACE/2018.jpg        a picture of one of its places, any year from 2018 to 2025. e0 is its first example, e1 the next
 
 ponytail: one process, searches saved as files in SAVED, work done in threads. On Cloud Run, load(), save() and the pictures
@@ -43,6 +44,7 @@ from pydantic import BaseModel, Field
 
 import search as S  # first, so that search is the one in this folder
 import agent
+import apps
 import connector
 import featured
 import judge
@@ -495,7 +497,8 @@ class SignIn(BaseModel):
 
 
 def about(p):
-    return dict(client=people.CLIENT, email=p["email"], name=p["name"], left=people.left(p), daily=people.DAILY, searches=[tile(d) for d, _ in people.mine(p)])
+    return dict(client=people.CLIENT, email=p["email"], name=p["name"], left=people.left(p), daily=people.DAILY, searches=[tile(d) for d, _ in people.mine(p)],
+                apps=[dict(id=i, **a) for i, a in p.get("apps", {}).items()])
 
 
 @app.get("/me")
@@ -519,10 +522,32 @@ def sign_in(q: SignIn, request: Request, response: Response):
 @app.delete("/me")
 def sign_out(request: Request, response: Response, forget: bool = False):
     if forget:
+        apps.forget(people.who(request)["id"])
         people.forget(people.who(request), request, response)
     else:
         people.sign_out(request, response)
     return dict(ok=True)
+
+
+@app.delete("/me/apps/{grant}")
+def disconnect(grant: str, request: Request):
+    apps.disconnect(people.who(request)["id"], grant)
+    return dict(ok=True)
+
+
+class Answer(BaseModel):
+    yes: bool
+
+
+@app.get("/allow/{id}")
+def allow(id: str, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return apps.request(id)
+
+
+@app.post("/allow/{id}")
+def allowed(id: str, a: Answer, request: Request):
+    return dict(to=apps.answer(id, a.yes, people.who(request)))
 
 
 @app.get("/changes")

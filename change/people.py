@@ -1,7 +1,8 @@
 """Who is asking, which searches are theirs, and how many new ones they may still start.
 
 A visitor gets a cookie with their first new search. Signing in with Google moves that search into their account.
-We keep the account id, email and name, and the list of their searches. Never the words they typed."""
+We keep the account id, email and name, and the list of their searches and connected apps. Never the words they typed here.
+What they ask through a connected app is kept, see apps.py."""
 import hashlib
 import ipaddress
 import os

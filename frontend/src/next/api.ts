@@ -86,8 +86,13 @@ export interface Me {
   left: number
   daily: number
   searches: Saved[]
+  apps: { id: string; name: string; at: number }[]
 }
 export const signIn = (credential: string) => call('/me', { credential }).then(changed)
+export const disconnect = (app: string) => call(`/me/apps/${encodeURIComponent(app)}`, {}, 'DELETE').then(changed)
+/** An app that wants to connect: what it is called, and where the person goes back to. */
+export const wants = (id: string) => call<{ app: string; to: string }>(`/allow/${encodeURIComponent(id)}`)
+export const allow = (id: string, yes: boolean) => call<{ to: string }>(`/allow/${encodeURIComponent(id)}`, { yes })
 export const signOut = (forget = false) => call(`/me?forget=${forget}`, {}, 'DELETE').then(changed)
 const changed = () => void dispatchEvent(new Event('me'))
 

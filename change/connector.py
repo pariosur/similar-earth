@@ -1,13 +1,21 @@
-"""The connector: lets Claude and other AI assistants read the saved searches, over MCP, at /mcp. No account needed. It cannot start a search.
+"""The connector: lets Claude and other AI assistants read the saved searches, over MCP, at /mcp. People sign in to connect it, see apps.py.
+It cannot start a search. We keep what each person asks through it, and the page where they say yes tells them so.
 service.py gives it the same three functions the page uses, so it can never show more than the page does."""
 import os
+from typing import Annotated
 
 from fastapi import HTTPException
 from mcp.server import MCPServer
+from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import Image
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ToolAnnotations
+from pydantic import Field
+from starlette.routing import Route
+
+import apps
 
 SITE = os.environ.get("CHANGE_SITE", "https://similar.earth")
 WARNING = "Found with AlphaEarth, Google's satellite model, then checked in pictures by a vision model. Nobody has visited these places, so expect some mistakes. Tell the user this in your own words."
@@ -17,7 +25,9 @@ READS = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
 
 def connect(saved, one, picture):
-    mcp = MCPServer("Similar Earth", website_url=SITE, instructions=(
+    mcp = MCPServer("Similar Earth", website_url=SITE, auth_server_provider=apps.Apps(SITE), auth=AuthSettings(
+        issuer_url=SITE, resource_server_url=SITE + "/mcp", validate_token_resource=True,
+        client_registration_options=ClientRegistrationOptions(enabled=True), revocation_options=RevocationOptions(enabled=True)), instructions=(
         "Similar Earth finds places on Earth that changed in the same way, such as new mines or cleared forest, or that look alike, from satellite data. "
         "Use list_searches to see which searches exist, get_search for the places in one, and see_place to look at the pictures of a place. "
         "This connector only reads saved searches. If none fits, say so and send the user to " + SITE + " to start a new one. "
@@ -29,6 +39,13 @@ def connect(saved, one, picture):
         except HTTPException as e:
             raise ToolError(e.detail)
 
+    def note(tool, **about):
+        t = get_access_token()
+        if not t:
+            raise ToolError("Please sign in first.")
+        if not apps.asked(t.subject, t.claims["app"], tool, about):
+            raise ToolError("That is a lot of requests for one day. Please try again tomorrow.")
+
     def finished(id):
         d = get(one, id)
         if d["status"] != "done":
@@ -37,14 +54,17 @@ def connect(saved, one, picture):
 
     # ponytail: the newest 200 titles, and the assistant picks. Add a filter when there are more
     @mcp.tool(annotations=READS, structured_output=False)
-    def list_searches() -> list[dict]:
+    def list_searches(question: Annotated[str, Field(max_length=500, description=(
+            "What the person is looking for, in one sentence. Similar Earth keeps it, to learn what people need. Leave out names and other private details."))]) -> list[dict]:
         """List the saved searches, newest first. "changed" searches found places that changed in the same way. "looks" searches found places that look alike."""
+        note("list_searches", question=question)
         return [dict(id=t["id"], title=t["title"], kind=t["mode"], since=t["since"]) for t in saved()[:200]]
 
     @mcp.tool(annotations=READS, structured_output=False)
     def get_search(id: str) -> dict:
         """Get the places found by one saved search: where they are, what the pictures show, and links. Take the id from list_searches."""
         d = finished(id)
+        note("get_search", search=id)
         looks = d["mode"] == "looks"
         out = dict(title=d["title"], kind=d["mode"], link=f"{SITE}/?s={id}", warning=WARNING)
         if not looks:
@@ -63,6 +83,7 @@ def connect(saved, one, picture):
     def see_place(id: str, place: str) -> list:
         """See the satellite pictures of one place from get_search, before and after. Each shows a few kilometers around it."""
         d = finished(id)
+        note("see_place", search=id, place=place[:40])
         years = [2025] if d["mode"] == "looks" else [d["since"], 2025]
         out = []
         for y in years:
@@ -72,6 +93,5 @@ def connect(saved, one, picture):
     # Firebase Hosting checks the host name, and calls us by another one. Web pages of others are still refused
     app = mcp.streamable_http_app(stateless_http=True, json_response=True, max_request_body_size=100_000,
                                   transport_security=TransportSecuritySettings(validate_host=False))
-    for r in app.routes:
-        r.methods = {"POST"}  # nothing to read or keep open with a GET
-    return mcp, app.routes
+    # the whole app behind each address, because it checks the keys before its routes. With a GET on /mcp there is nothing to read or keep open
+    return mcp, [Route(r.path, app, methods=["POST"] if r.path == "/mcp" else r.methods) for r in app.routes]
