@@ -81,9 +81,13 @@ def connect(saved, one, picture, ask):
         if out["status"] == "confirm":
             return dict(status="ready", go=out["go"], title=out["title"], will_look_for=out["message"], **({"narrower_ideas": out["options"]} if out["options"] else {}),
                         new_searches_left_today=people.left(person()), next="Tell the user what it will look for. When they agree, call start_search with this go.")
+        if out["status"] == "choose":
+            return dict(status="choose", go=out["go"], title=out["title"], ask_the_user="Which of these should the results look like?",
+                        places=[dict(spot=i, name=n, picture=f"{SITE}/spots/{out['go']}/{i}.jpg") for i, n in enumerate(out["spots"])],
+                        next="Show the user these places with their pictures. When they choose, call start_search with this go and the spot. It is free.")
         if out["status"] == "ask":
             return dict(status="question", ask_the_user=out["message"], **({"answers": out["options"]} if out["options"] else {}), next="Then call plan_search again with the whole question.")
-        return dict(status="refused", message=out["message"])
+        return dict(status="refused", message=out["message"], **({"these_would_work": out["options"]} if out["options"] else {}))
 
     async def settled(id):
         """The search, after waiting a little if it is still running. Then an assistant does not have to ask again every second."""
@@ -119,15 +123,17 @@ def connect(saved, one, picture, ask):
             "The whole question in plain words, with what appeared or disappeared and where, such as \"new solar farms in Chile since 2021\", or a place to match, "
             "such as \"places like Tuscany, but warmer\". Similar Earth keeps it. Leave out names of people and other private details."))]) -> dict:
         """Plan a new search. Says what it would look for, asks back if something is missing, or gives the id if this search already exists.
-        A search for places that look alike starts at once and does not count towards the daily limit. A search for a change waits for start_search."""
+        Both kinds wait for start_search: for a change the user agrees to what it will look for, for places that look alike they choose the example.
+        The question can be in any language."""
         note("plan_search", question=question)
         return told(get(lambda: ask(person(), question=question)))
 
     @mcp.tool(annotations=STARTS, structured_output=False)
-    def start_search(go: Annotated[str, Field(min_length=1, max_length=130, description="The go value from plan_search")]) -> dict:
-        """Start a planned search, after the user agreed. It counts towards their daily limit, and anybody can open the result, without seeing who asked."""
+    def start_search(go: Annotated[str, Field(min_length=1, max_length=130, description="The go value from plan_search")],
+                     spot: Annotated[int, Field(ge=0, le=3, description="Only for places that look alike: the number of the place the user chose")] = 0) -> dict:
+        """Start a planned search, after the user agreed. A search for a change counts towards their daily limit. Anybody can open the result, without seeing who asked."""
         note("start_search", search=go)
-        return told(get(lambda: ask(person(), go=go)))
+        return told(get(lambda: ask(person(), go=go, spot=spot)))
 
     @mcp.tool(annotations=READS, structured_output=False)
     async def get_search(id: str) -> dict:

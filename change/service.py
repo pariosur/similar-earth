@@ -230,7 +230,7 @@ def compare(name):
             batch, d["pool"] = d["pool"][:BATCH], d["pool"][BATCH:]  # may find a few too many, which "Show more" uses
             before, fit = d["places"], {}
             ex = ThreadPoolExecutor(len(batch))
-            says = {ex.submit(agent.alike, d["examples"][p.get("like", 0)], p): i for i, p in enumerate(batch)}
+            says = {ex.submit(agent.alike, d["examples"][p.get("like", 0)], p, d["title"]): i for i, p in enumerate(batch)}
 
             def show():
                 settle()
@@ -345,6 +345,7 @@ class Ask(BaseModel):
     of: str = Field("", max_length=130)  # a saved change search, to see it from a later year
     sure: bool = False  # start at once, without showing first what we understood
     go: str = Field("", max_length=130)  # yes to what we understood
+    spot: int = Field(0, ge=0, le=3)  # and which of the places we showed
     since: int = Field(agent.BEFORE, ge=agent.BEFORE, le=agent.AFTER)
 
 
@@ -440,7 +441,8 @@ def begin_search(spec, sure=True, who=None):
             raise HTTPException(429, "Today's limit for new searches is reached. Saved searches still work.")
         if not sure:
             save(f"_draft-{name}", spec)
-            return dict(status="confirm", go=name, title=spec["title"] + f" since {spec['since']}" * late, message=spec["what"][:1].upper() + spec["what"][1:], options=spec["narrower"][:3])
+            title, what = spec.get("said_title") or spec["title"], spec.get("said_what") or spec["what"]
+            return dict(status="confirm", go=name, title=title + (f" ({spec['since']}+)" if spec.get("said_title") else f" since {spec['since']}") * late, message=what[:1].upper() + what[1:], options=spec["narrower"][:3])
         if who and (no := people.stop(who) or not room(who=who) and dict(status="signin", message="Sign in to run this one. The free searches of today are used up.", options=[])):
             save(f"_draft-{name}", spec)  # so it can start as soon as they are signed in
             return dict(no, go=name)
@@ -481,6 +483,8 @@ def ask(q, who=None):
         spec = load(f"_draft-{q.go}") if re.fullmatch(r"[a-z0-9-]+", q.go) else None
         if not spec:
             raise HTTPException(404, "Please type your search again.")
+        if spec.get("mode") == "looks":
+            return looks(spec["spots"][min(q.spot, len(spec["spots"]) - 1)], *(spec[k] for k in ("title", "countries", "without", "climate", "min_c", "max_c", "by_min", "by_max")), who)
         return begin_search(spec, who=who)
     if q.of:
         d = find(q.of)
@@ -516,9 +520,13 @@ def ask(q, who=None):
         if how != "any" and all(spec[k] is None for k in ("by_min", "by_max", "min_c", "max_c")):
             return dict(status="ask", message=f"How much {how}?",
                         options=[f"1 to 3 °C {how}", f"3 to 6 °C {how}", f"More than 6 °C {how}"])
-        best = agent.typical(spec["title"], spec["spots"])
+        spec["spots"] = agent.typical(spec["title"], spec["spots"])
         settle()
-        return looks(best, spec["title"], spec["countries"], spec["without"], how, spec["min_c"], spec["max_c"], spec["by_min"], spec["by_max"], who)
+        if not spec["spots"]:
+            return dict(status="ask", message="We could not find a clear picture of that. Name a place that looks like it, or pick one on the map.", options=[])
+        go = "like-" + hashlib.md5(json.dumps([spec[k] for k in ("title", "spots", "countries", "without", "climate", "min_c", "max_c", "by_min", "by_max")]).encode()).hexdigest()[:16]
+        save(f"_draft-{go}", spec)
+        return dict(status="choose", go=go, title=spec.get("said_title") or spec["title"], message="", options=[], spots=[p["name"] for p in spec["spots"]])
     if point:  # the place they picked is one of the examples, and it is checked like the others
         spec["known"].insert(0, dict(name=names.near(q.lat, q.lon)["name"], lat=q.lat, lon=q.lon, half=(160, 160)))
     return begin_search(spec, q.sure, who)
@@ -666,6 +674,20 @@ def picture(name: str, place: str, year: int):
         im = jpeg(p["lon"], p["lat"], year, d.get("mode") != "looks")
     except Exception as e:
         print("picture", name, place, year, "failed:", repr(e)[:200], flush=True)
+        raise HTTPException(503, "No clear picture right now.")
+    return Response(im, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
+
+
+@app.get("/spots/{go}/{n}.jpg")
+def spot_picture(go: str, n: int):
+    """The places to choose from before a "looks like" search. Only ones the agent picked, so nobody can use this to fetch the whole planet."""
+    spec = load(f"_draft-{go}") if re.fullmatch(r"like-[0-9a-f]{16}", go) else None
+    if not spec or not 0 <= n < len(spec["spots"]):
+        raise HTTPException(404, "No such picture.")
+    try:
+        im = jpeg(spec["spots"][n]["lon"], spec["spots"][n]["lat"], agent.AFTER, False)
+    except Exception as e:
+        print("spot picture", go, n, "failed:", repr(e)[:200], flush=True)
         raise HTTPException(503, "No clear picture right now.")
     return Response(im, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
 

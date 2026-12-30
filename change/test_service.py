@@ -148,11 +148,11 @@ os.remove(f"{V.SAVED}/loop.json")
 V.start = lambda name: V.compare(name) if V.load(name).get("mode") == "looks" else V.work(name)
 V.S.looks = lambda *a, n, **k: [dict(row=i, col=0, lat=float(i), lon=1.0, score=1, warmer=1.5) for i in range(n)]
 V.agent.shot = lambda p: b"" if p["lat"] else 1 / 0
-V.agent.gemini = lambda text, schema, pictures: (dict(best=len(pictures), alike="partly", shared="hills"), .01, 1)
+V.agent.gemini = lambda text, schema, pictures: (dict(order=[len(pictures), 1, 9, 1], alike="partly", shared="hills"), .01, 1)
 spots = [dict(name=str(i), lat=i, lon=1) for i in range(3)]
-assert V.agent.typical("Tuscany", spots) == spots[2] and V.agent.typical("Tuscany", spots[:1]) == spots[0], "a spot with no picture is left out"
-assert V.agent.alike(spots[1], spots[2]) == (1, "hills")
-V.agent.alike = lambda e, p: 1 / 0 if p["lat"] == 5 else (2 if p["lat"] == 3 else 0, "small fields")
+assert V.agent.typical("Tuscany", spots) == [spots[2], spots[1]] and V.agent.typical("Tuscany", spots[:2]) == spots[1:2], "a spot with no picture is left out"
+assert V.agent.alike(spots[1], spots[2], "Hills {like} these") == (1, "hills")
+V.agent.alike = lambda e, p, asked: 1 / 0 if p["lat"] == 5 else (2 if p["lat"] == 3 else 0, "small fields")
 d = V.ask(V.Ask(lat=1, lon=2))
 assert (d["mode"], d["status"], d["more"]) == ("looks", "done", True)
 assert [p["place"] for p in d["places"]] == [f"{i}-0" for i in (0, 2, 4, 6, 7, 8, 9, 10, 11, 12)], "not its own region, and not the one that looks different"
@@ -162,9 +162,22 @@ assert (len(V.one(d["id"])["places"]), V.one(d["id"])["more"]) == (20, False)
 warm = dict(spec, mode="looks", place=1, spots=[dict(name="Tuscany", lat=9, lon=9)], without=[], climate="warmer", min_c=None, max_c=None, by_min=None, by_max=None)
 V.agent.understand = lambda q, saved, looks: dict(warm)
 assert (ask()["status"], ask()["message"], len(ask()["options"])) == ("ask", "How much warmer?", 3)
-V.agent.typical = lambda title, spots: spots[0]
+V.agent.typical = lambda title, spots: spots
 warm.update(by_min=3, by_max=6)
-assert ask()["mode"] == "looks", "no question when they gave a number"
+two = dict(name="Umbria", lat=30, lon=9)
+warm["spots"].append(two)
+r = ask()
+assert (r["status"], r["spots"]) == ("choose", ["Tuscany", "Umbria"]) and not V.load(r["go"]), "nothing starts before they choose"
+drawn, V.jpeg = V.jpeg, lambda lon, lat, year, box: b"%d %d" % (lat, year)
+assert V.spot_picture(r["go"], 1).body == b"30 2025" and all(refused(lambda: V.spot_picture(*a), 404) for a in ((r["go"], 2), (r["go"], -1), ("like-x", 0), ("../" + r["go"], 0)))
+V.jpeg = drawn
+u = V.ask(V.Ask(go=r["go"], spot=1))
+assert u["mode"] == "looks" and u["examples"][0]["name"] == "Umbria" and V.ask(V.Ask(go=r["go"], spot=3))["id"] == u["id"]
+V.agent.typical = lambda title, spots: []
+assert ask()["status"] == "ask", "no picture shows it"
+V.agent.understand = lambda q, saved, looks: dict(spec, countries=["IS"], said_title="Nuevas minas", said_what="una mina")
+r = V.ask(V.Ask(question="minas nuevas"))
+assert r["title"] == "Nuevas minas" and r["message"] == "Una mina" and V.load("_draft-" + r["go"])["title"] == spec["title"], "the answer is in their language, what is saved is not"
 V.agent.understand = lambda q, saved, looks: dict(spec)
 V.S.looks = None
 assert V.ask(V.Ask(lat=1, lon=2))["id"] == d["id"], "the same place again is free"
@@ -199,7 +212,7 @@ assert (d["status"], "try again" in d["note"]) == ("failed", True), "a map serve
 V.agent.examples = examples
 assert V.one(ask()["id"])["status"] == "done", "and it can be tried again"
 V.S.looks_any = lambda points, n: [dict(row=i, col=0, lat=float(i), lon=9.0, warmer=None, like=i % 2) for i in range(6)] if points[0][0] else None
-V.agent.alike = lambda e, p: (0, e["name"])
+V.agent.alike = lambda e, p, asked: (0, e["name"])
 d = V.one(V.looks_any("farms", "My farms", [dict(name="A", lat=5, lon=6), dict(name="Near X", lat=7, lon=8)])["id"])
 assert [p["change"] for p in d["places"][:2]] == ["A", "Near X"], "each place is compared with the pin it is most like"
 assert refused(lambda: V.looks_any("sea", "Sea", [dict(name="", lat=0, lon=0)]), 404)

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { useIsMobile } from '../hooks/useIsMobile'
-import { allow, ask, disconnect, find, flag, go, more, oldMap, near, picture, saved, signOut, useAddress, useMe, useSearch, wants, type Place, type Reply, type Saved, type Search } from './api'
+import { allow, ask, disconnect, find, flag, go, more, oldMap, near, picture, saved, signOut, spotPicture, useAddress, useMe, useSearch, wants, type Place, type Reply, type Saved, type Search } from './api'
 import { GoogleButton } from './GoogleButton'
 import type { Dot } from './MapView'
 
@@ -20,14 +20,15 @@ const warmth = (p: Place) => (p.warmer == null ? '' : Math.abs(p.warmer) < 0.5 ?
 
 const sentence = (x: string) => x[0].toUpperCase() + x.slice(1)
 
-function Link({ to, ...rest }: { to: string; className?: string; children: ReactNode; 'aria-label'?: string; 'aria-current'?: boolean }) {
+function Link({ to, tab, ...rest }: { to: string; tab?: boolean; className?: string; children: ReactNode; 'aria-label'?: string; 'aria-current'?: boolean }) {
   return (
     <a
       {...rest}
       draggable={false}
       href={to || '?'}
+      target={tab ? '_blank' : undefined}
       onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey) return
+        if (tab || e.metaKey || e.ctrlKey || e.shiftKey) return
         e.preventDefault()
         go(to || location.pathname)
       }}
@@ -163,7 +164,7 @@ function SignInFirst({ message, done }: { message: string; done: () => void }) {
 }
 
 /** What the agent says back, with buttons when it asks something. */
-function Answer({ error, reply, pick, start }: { error: string; reply: Reply | null; pick: (option: string) => void; start: (go: string) => void }) {
+function Answer({ error, reply, pick, start }: { error: string; reply: Reply | null; pick: (option: string) => void; start: (go: string, spot?: number) => void }) {
   if (!reply) return error ? <p role="alert" className="mt-4 text-[15px]">{error}</p> : null
   if (reply.status === 'confirm')
     return (
@@ -189,6 +190,24 @@ function Answer({ error, reply, pick, start }: { error: string; reply: Reply | n
         <p className="mt-4 text-[13px] text-soft">Not what you meant? Change the words above and search again. Results are public.</p>
       </div>
     )
+  if (reply.status === 'choose')
+    return (
+      <div className="mt-4 rounded-[14px] bg-card p-4 md:p-5">
+        <p className="text-lg font-bold">{reply.title}</p>
+        <p className="mt-1 text-[15px] text-soft">{reply.spots!.length > 1 ? 'Which one is closest to what you have in mind? We will look for places like it.' : 'Is this what you have in mind? We will look for places like it.'}</p>
+        <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+          {reply.spots!.map((name, i) => (
+            <button key={i} className="group flex flex-col text-left" onClick={() => start(reply.go!, i)}>
+              <Picture src={spotPicture(reply.go!, i)} alt="" className="w-full rounded-xl group-hover:outline-3 group-hover:outline-offset-2 group-hover:outline-gold" />
+              <span className="mt-1.5 text-sm leading-snug font-semibold group-hover:underline">{name}</span>
+            </button>
+          ))}
+        </div>
+        <p className="mt-4 text-[13px] text-soft">
+          None of these? Name another place above, or pick one on the map below.
+        </p>
+      </div>
+    )
   if (reply.status === 'signin') return <SignInFirst message={reply.message} done={() => start(reply.go!)} />
   return (
     <div className="mt-4 rounded-[14px] bg-card p-4">
@@ -211,10 +230,10 @@ const STATE = { running: 'Still running', done: 'Nothing to show', none: 'Found 
 
 const HALF: Line = { x: 50 }
 
-function Tile({ x }: { x: Saved }) {
+function Tile({ x, tab }: { x: Saved; tab?: boolean }) {
   const shape = 'aspect-[4/3]!'
   return (
-    <Link to={at(x.id)} className="group flex flex-col">
+    <Link to={at(x.id)} tab={tab} className="group flex flex-col">
       {!x.cover && <span className="flex aspect-[4/3] items-center justify-center rounded-xl bg-card p-3 text-center text-sm text-soft">{STATE[x.status]}</span>}
       {x.cover && (x.mode === 'changed' ? <Compare d={x} p={{ place: x.cover, name: '' }} line={HALF} shape={shape} /> : <Picture src={picture(x.id, x.cover, LAST)} alt="" className={`rounded-xl ${shape}`} />)}
       <span className="mt-2 text-sm leading-snug font-semibold group-hover:underline md:text-[15px]">{x.title}</span>
@@ -226,6 +245,15 @@ const WAYS = [
   { text: 'changed like this', hint: 'Describe something new. See each place before and after, from 2018 to 2025.', try: 'New solar farms in Chile' },
   { text: 'looks like this', hint: 'Name a place or a landscape. See where else on Earth looks the same.', try: 'Places like Tuscany, but warmer' },
 ]
+
+/** For people whose browser is not in English, so they do not translate their question first. */
+const TONGUE = {
+  es: 'Pregunta en español o en cualquier idioma.', pt: 'Pergunte em português ou em qualquer idioma.', fr: 'Posez votre question en français ou dans toute autre langue.',
+  de: 'Frag auf Deutsch oder in jeder anderen Sprache.', it: 'Chiedi in italiano o in qualsiasi lingua.', nl: 'Vraag het in het Nederlands of in elke andere taal.',
+  pl: 'Zapytaj po polsku lub w dowolnym języku.', tr: 'Türkçe veya istediğiniz dilde sorun.', id: 'Tanyakan dalam bahasa Indonesia atau bahasa apa pun.',
+  ru: 'Спрашивайте на русском или на любом языке.', uk: 'Запитуйте українською або будь-якою мовою.', ar: 'اسأل بالعربية أو بأي لغة.', hi: 'हिन्दी या किसी भी भाषा में पूछें।',
+  ja: '日本語でも、どの言語でも質問できます。', ko: '한국어나 다른 언어로 질문하세요.', zh: '可以用中文或任何语言提问。',
+}[navigator.language.slice(0, 2)]
 
 function Ask({ start, looks }: { start: string; looks: boolean }) {
   const [text, setText] = useState(start)
@@ -256,6 +284,15 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">{items.map((x) => <Tile key={x.id} x={x} />)}</div>
       </section>
     )
+  const pickAnswer = (o: string) => {
+    if (reply?.status === 'refuse') {
+      setText(o) // a whole question that does work
+      return send({ question: o })
+    }
+    const question = `${text} (${o})`
+    if (reply?.status === 'ask') setText(question)
+    send({ question, looks, sure: reply?.status === 'confirm' })
+  }
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (text.trim().length < 3) return
@@ -278,7 +315,9 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
               </button>
             ))}
           </div>
-          <p className="mt-4 mb-4 text-[15px] text-soft md:mb-6 md:text-[17px]" aria-live="polite">{way.hint}</p>
+          <p className="mt-4 mb-4 text-[15px] text-soft md:mb-6 md:text-[17px]" aria-live="polite">
+            {way.hint} <span lang={TONGUE ? navigator.language : 'en'}>{TONGUE ?? 'Ask in any language.'}</span>
+          </p>
         <form onSubmit={submit} className="flex h-14 items-center gap-2 rounded-full border border-line bg-card pr-1.5 pl-5 focus-within:border-gold md:h-16">
           <input
             aria-label={way.hint}
@@ -296,10 +335,10 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
           {busy && (
             <p className="mt-4 flex items-center gap-2.5 text-[15px] text-soft">
               <span className="size-3 flex-none animate-pulse rounded-full bg-gold" />
-              Working out what you mean. This usually takes 5 to 10 seconds.
+              {looks ? 'Finding places to choose from. This takes about 20 seconds.' : 'Working out what you mean. This usually takes 5 to 10 seconds.'}
             </p>
           )}
-          <Answer error={error} reply={reply} pick={(o) => send({ question: `${text} (${o})`, looks, sure: true })} start={(id) => send({ go: id })} />
+          <Answer error={error} reply={reply} pick={pickAnswer} start={(id, spot) => send({ go: id, spot })} />
         </div>
           <Link to={looks ? '?pick=1&looks=1' : '?pick=1'} className="btn mt-3 hover:bg-fg/10 md:mx-auto md:mt-4 md:w-fit md:px-6">
             <Icon name="pin" />
@@ -340,6 +379,43 @@ const Page = ({ title, back, children }: { title: string; back: string; children
   </div>
 )
 
+/** Something to look at while a search runs: the places it learns from, and searches that are done. */
+function Meanwhile({ d }: { d: Search }) {
+  const [list, setList] = useState<Saved[]>([])
+  useEffect(() => void saved().then(setList, () => {}), [])
+  const looks = d.mode === 'looks'
+  // others each time, but the same ones for as long as this search is open
+  const from = [...d.id].reduce((n, c) => n + c.charCodeAt(0), 0)
+  const done = list.filter((x) => x.home != null && x.mode === d.mode && x.id !== d.id)
+  const some = done.map((_, i) => done[(from + i) % done.length]).slice(0, 4)
+  return (
+    <>
+      {!looks && d.examples.length > 0 && (
+        <section>
+          <h2 className="text-lg font-bold">What it is learning from</h2>
+          <p className="mt-1 mb-3 text-[13px] text-soft">We picked these known places, where this already happened. The search looks for others that changed the same way. Slide across a picture to compare.</p>
+          <div className={GRID}>
+            {d.examples.map((e) => (
+              <div key={e.place}>
+                <Compare d={d} p={e} line={HALF} />
+                <p className="mt-1.5 text-sm leading-snug font-semibold">{e.name || point(e)}</p>
+                <p className="text-xs text-soft">{where(e)}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      {some.length > 0 && !d.places.length && (
+        <section>
+          <h2 className="text-lg font-bold">While you wait, look at these</h2>
+          <p className="mt-1 mb-3 text-[13px] text-soft">These open in a new tab. Yours keeps running here.</p>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">{some.map((x) => <Tile key={x.id} x={x} tab />)}</div>
+        </section>
+      )}
+    </>
+  )
+}
+
 function Working({ d }: { d: Search }) {
   const found = d.examples.length > 0
   const checking = found && d.step.startsWith('Checked')
@@ -366,15 +442,6 @@ function Working({ d }: { d: Search }) {
         {row(checking ? 'done' : found ? 'now' : 'next', 'Search the satellite data for places that changed the same way')}
         {row(checking ? 'now' : 'next', checking ? `${d.step}, ${d.places.length} look right so far` : 'Check each place in before and after pictures')}
       </ol>
-      {found && (
-        <ul className="flex gap-2 overflow-x-auto" aria-label="The examples">
-          {d.examples.slice(0, 12).map((e, i) => (
-            <li key={i} className="w-14 flex-none">
-              <Picture src={picture(d.id, e.place, LAST)} alt={e.name || point(e)} className="rounded-lg" />
-            </li>
-          ))}
-        </ul>
-      )}
       <p className="text-[13px] text-soft">You can reload or close this page. The search keeps running, and this link will show the results.</p>
     </section>
   )
@@ -503,8 +570,8 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
   const showMap = dots.length > 0 && (!phone || map)
   const yours = looks && example && (
     <div className="relative">
-      <Picture src={picture(d.id, example.place, LAST)} alt={`Your example, ${example.name}`} className="aspect-[5/2]! rounded-[14px] md:aspect-[16/9]!" />
-      <span className="absolute top-3 left-3 rounded-md bg-night/85 text-white px-2.5 py-1 text-[13px] font-bold">{d.examples.length > 1 ? `One of ${d.examples.length} examples` : 'Your example'}: {example.name}</span>
+      <Picture src={picture(d.id, example.place, LAST)} alt={`Compared with ${example.name}`} className="aspect-[5/2]! rounded-[14px] md:aspect-[16/9]!" />
+      <span className="absolute top-3 left-3 rounded-md bg-night/85 text-white px-2.5 py-1 text-[13px] font-bold">{d.examples.length > 1 ? `One of ${d.examples.length} examples` : 'Compared with'}: {example.name}</span>
     </div>
   )
   const detail = open && <Detail d={d} p={open} list={[...shown.map(({ p }) => p), ...start]} to={to} />
@@ -540,9 +607,10 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
         {d.status === 'running' && looks && (
           <p aria-live="polite" className="flex items-center gap-2.5 text-[15px] font-semibold">
             <span className="m-1 size-3 flex-none animate-pulse rounded-full bg-gold" />
-            Comparing pictures with your example. This takes up to a minute.
+            Looking for places like {example?.name || 'this one'}. This takes up to a minute.
           </p>
         )}
+        {d.status === 'running' && <Meanwhile d={d} />}
         {(d.status === 'none' || d.status === 'failed' || (d.status === 'done' && !shown.length && !start.length)) && (
           <section className="rounded-[14px] bg-card p-4">
             <h2 className="font-semibold">{d.status === 'failed' ? 'This search did not finish' : 'We found no places to show'}</h2>
@@ -692,7 +760,7 @@ function Detail({ d, p, list, to }: { d: Search; p: Place; list: Place[]; to: (p
       </div>
       {looks ? (
         <div className="grid gap-3 md:grid-cols-2">
-          {big(`e${p.like ?? 0}`, d.examples.length > 1 ? `Example: ${example.name}` : 'Your example')}
+          {big(`e${p.like ?? 0}`, d.examples.length > 1 ? `Example: ${example.name}` : `Compared with: ${example.name}`)}
           {big(p.place, 'Match')}
         </div>
       ) : (

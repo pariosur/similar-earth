@@ -160,6 +160,16 @@ V.agent.understand = lambda q, *_: dict(say_back, decision="ask", message="Where
 assert tool("plan_search", question="new things")["ask_the_user"] == "Where?"
 V.agent.understand = lambda q, *_: dict(say_back, decision="refuse", message="Not that.")
 assert tool("plan_search", question="find my neighbor") == dict(status="refused", message="Not that.")
+V.agent.understand = lambda q, *_: dict(say_back, decision="refuse", message="Not that.", options=["This"])
+assert tool("plan_search", question="find my neighbor")["these_would_work"] == ["This"]
+V.agent.understand = lambda q, *_: dict(say_back, mode="looks", title="Lakes", countries=[], without=[], climate="any", min_c=None, max_c=None, by_min=None, by_max=None,
+                                        place=1, spots=[dict(name="A", lat=1, lon=2), dict(name="B", lat=3, lon=4)])
+V.agent.typical = lambda title, spots: spots
+d = tool("plan_search", question="lakes")
+assert d["status"] == "choose" and [p["name"] for p in d["places"]] == ["A", "B"] and d["places"][1]["picture"].endswith(f"/spots/{d['go']}/1.jpg")
+kept, V.looks = V.looks, lambda p, *a: dict(id=p["name"], title="", status="done")
+assert tool("start_search", go=d["go"], spot=1)["id"] == "B"
+V.looks = kept
 V.agent.understand = lambda q, *_: 1 / 0
 assert "taking too long" in str(call(key, "plan_search", question="new roads"))
 for name, a, why in (("start_search", dict(go="nope"), "type your search again"), ("start_search", dict(go="../_person-gana"), "type your search again"), ("start_search", dict(go=""), "go"),
