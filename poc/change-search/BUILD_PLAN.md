@@ -81,6 +81,19 @@ Same places and pictures, graded against the maps. The mark was set first: withi
 
 The Spain scores look low because the solar map misses real farms. Both Lite models fail in Peru: they call forest clearings mines. In the full loop with 3.5 Flash-Lite, 4 of the 5 Peru starts still ended well, but one was led astray and ended with 8 of 20 right. Use Flash. As part of phase 1, try Lite again with the look-alikes named in the question ("a farm clearing is not a mine"). If cost becomes a problem later, test a decision model such as Jev, which answers yes or no without writing text.
 
+**Tested again on December 30, 2026**, with the look-alikes named, on 225 places graded before (`cheaper_check.py`). The pass mark was fixed first: at most 3 points fewer right calls on each set. Prices are the ones from January 2027, for one check.
+
+| Setup | Graded by eye, 125 places | Graded with maps, 100 places | Cost | Result |
+|---|---|---|---|---|
+| Gemini 3.8 Flash, in use | 92.0% | 86.0% | $0.0069 | |
+| The same, less thinking | 95.2% | 86.0% | $0.0051 | Pass |
+| The same, less thinking and smaller pictures | 93.6% | 88.0% | $0.0034 | Pass |
+| Gemini 3.5 Flash-Lite | 88.8% | 76.0% | $0.0010 | Fail |
+| Gemini 3.5 Flash-Lite, more thinking | 94.4% | 76.0% | $0.0017 | Fail |
+| Gemini Decision 2 | 71.2% | 78.0% | $0.0003 | Fail |
+
+Decision 2 as a first filter before Flash passes too, but at a limit that is safe it only throws out 13% of the places, so it saves little. The date check and the "looks like" comparison were not tested.
+
 ### Can a search start from a later year, such as "since 2021"?
 
 Yes, as an approximate filter. Pablo accepted the 70% result of the picture check for the first version, although it missed the mark. Two ways were tried, both graded against the years in the maps, with a mark of 80% set first.
