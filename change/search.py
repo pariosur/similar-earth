@@ -202,6 +202,7 @@ def search(what, lookalikes, countries, good, spots_known, seed=0, log=lambda *_
 
 
 # The 2 km grid the app uses today: rows and columns, west, north, and degrees per square
+LOOKS_TABLE = os.environ.get("CHANGE_LOOKS", "looks_water")  # see fill_looks.py
 LOOKS = json.load(open(HERE + "/data/looks.json")) if os.path.exists(HERE + "/data/looks.json") else None
 
 
@@ -209,9 +210,9 @@ def looks(lat, lon, countries=(), without=(), climate="any", min_c=None, max_c=N
     """Places whose 2025 numbers are most like the ones at this point. Same scoring and spacing as the app's Go code."""
     g = LOOKS
     row, col = int((g["north"] - lat) / g["dlat"]), int((lon - g["west"]) / g["dlon"])
-    # The grid has no squares that touch water, so a town on a river needs the nearest land square, up to 6 km away
+    # The open sea has no squares, so a point just off a coast needs the nearest one, up to 6 km away
     around = {(row + a) * g["width"] + col + b: (a * a + b * b, a, b) for a in range(-3, 4) for b in range(-3, 4)}
-    r = bq(f"select {','.join(COLS)}, temp, id from change.looks where id in ({','.join(map(str, around))})")
+    r = bq(f"select {','.join(COLS)}, temp, id from change.{LOOKS_TABLE} where id in ({','.join(map(str, around))})")
     if not r:
         return None  # open water
     r = min(r, key=lambda x: around[int(x[9])])
@@ -235,7 +236,7 @@ def looks(lat, lon, countries=(), without=(), climate="any", min_c=None, max_c=N
         tests.append(f"temp >= {float(min_c) * 100}")
     if max_c is not None:
         tests.append(f"temp <= {float(max_c) * 100}")
-    r = bq(f"select id, {dot} - {128 * int(ref.sum())} as score, temp from change.looks where {' and '.join(tests)} order by score desc, id limit 10000")
+    r = bq(f"select id, {dot} - {128 * int(ref.sum())} as score, temp from change.{LOOKS_TABLE} where {' and '.join(tests)} order by score desc, id limit 10000")
     gap, out = max(int(50 / (g["dlon"] * 111)), 2), []
     for i, s, t in r:
         a, b = divmod(int(i), g["width"])
@@ -257,7 +258,7 @@ def looks_any(points, n=10, each=3):
         for a in range(-3, 4):
             for b in range(-3, 4):
                 around.setdefault((row + a) * width + col + b, []).append((a * a + b * b, k))
-    r = bq(f"select id, {','.join(COLS)} from change.looks where id in ({','.join(map(str, around))})")
+    r = bq(f"select id, {','.join(COLS)} from change.{LOOKS_TABLE} where id in ({','.join(map(str, around))})")
     best = {}
     for x, v in zip(r, unpack([x[1:] for x in r]) if r else []):
         for far, k in around[int(x[0])]:
@@ -269,7 +270,7 @@ def looks_any(points, n=10, each=3):
     refs = np.array([best[k][1] for k in use])
     dots = ["+".join(f"((c{k // 8} >> {8 * (k % 8)}) & 255) * {ref[k]}" for k in range(64)) + f" - {128 * int(ref.sum())}" for ref in refs]
     top = f"greatest({', '.join(dots)})" if len(dots) > 1 else dots[0]
-    r = bq(f"select id, country, {','.join(COLS)} from change.looks where country > 0 and temp is not null order by {top} desc, id limit 20000")
+    r = bq(f"select id, country, {','.join(COLS)} from change.{LOOKS_TABLE} where country > 0 and temp is not null order by {top} desc, id limit 20000")
     like = (unpack([x[2:] for x in r]) @ refs.T).argmax(1)
     out, count, known = [], Counter(), [(lon, lat) for lat, lon in points]
     for x, k in zip(r, like):
