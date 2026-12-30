@@ -104,6 +104,11 @@ assert air["known_places"][1]["name"] and "vector" not in str(air) and "newer" n
 assert "known_places" not in d, "nothing to say when there are none"
 assert [x["type"] for x in call(key, "see_place", id="airports", place="e1")["content"]].count("image") == 2
 assert [V.connector.time_left(dict(seconds=s, left=l)) for s, l in ((5, 115), (60, 60), (150, 20), (260, 20))] == ["about 2 minutes", "about 1 minute", "almost done", "taking longer than usual"]
+over = [dict(place, place=str(i), lat=y, lon=x) for i, (x, y) in enumerate([(-77.53, 38.94), (-76.78, 39.16)])]
+V.save("virginia", dict(base, id="virginia", title="Virginia", status="done", since=2018, countries=["US"], spec=dict(region="Virginia"), places=over,
+                        examples=[dict(name="", lat=p["lat"], lon=p["lon"], source="", vector=[1]) for p in reversed(over)]))
+va = json.loads(call(key, "get_search", id="virginia")["content"][0]["text"])
+assert [p["place"] for p in va["places"]] == ["0"] and [p["place"] for p in va["known_places"]] == ["e1"], "a place in Maryland is not shown, and the others keep their numbers"
 for name, a, why in (("get_search", dict(id="nope"), "No such search"), ("get_search", dict(id="../_spent"), "No such search"), ("see_place", dict(id="busy", place="77"), "not finished"),
                      ("see_place", dict(id="gold-mine-pe", place="99"), "No such picture"), ("list_searches", {}, "question")):
     r = call(key, name, **a)

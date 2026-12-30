@@ -1,6 +1,8 @@
 """The town nearest to a point, from GeoNames (CC BY 4.0, credited on the page). Downloads its lists once, 11 MB."""
 import io
 import os
+import re
+import unicodedata
 import urllib.request
 import zipfile
 from functools import cache
@@ -47,6 +49,43 @@ def near(lat, lon, countries=()):
     return dict(name=f"Near {town}" if km < 60 else region or country, region=region, country=country)
 
 
+def plain(text):
+    """São Paulo state, sao paulo: the same."""
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return " ".join(re.sub(r"\b(the|of|state|province|region|department|governorate|prefecture)\b|[^a-z0-9 ]", " ", text).split())
+
+
+@cache
+def states():
+    """Every name of a state or province, with its country, and the name that towns() uses for it."""
+    return {(r[0].split(".")[0], plain(n)): r[1] for r in lines("admin1CodesASCII") for n in r[1:3]}
+
+
+def named(region, countries):
+    """The state or province this is, as (country, name). Empty if it is not one, such as the Amazon."""
+    return {(c, states()[c, plain(region)]) for c in countries if region and (c, plain(region)) in states()}
+
+
+def within(points, region, countries):
+    """Which points (lon, lat) are in this state. All of them if it is not a state, such as the Amazon: then the caller's rectangle has to do.
+    ponytail: goes by the state of the nearest town, like near(), so it can be some km off at a border. Needs real borders to do better."""
+    points = np.reshape(points, (-1, 2))
+    want = named(region, countries)
+    if not want or not len(points):
+        return np.ones(len(points), bool)
+    at, codes, names = towns()
+    p = np.radians(points[:, ::-1])
+    close = np.flatnonzero(np.isin(codes, list(countries)) & (at >= p.min(0) - .03).all(1) & (at <= p.max(0) + .03).all(1))  # up to 2 degrees around them
+    if not len(close):
+        return np.ones(len(points), bool)
+    mine = np.array([(codes[i], names[i][1]) in want for i in close])
+    out = []
+    for q in np.array_split(p, len(p) // 500 + 1):  # in parts, to use little memory
+        far = np.sin((at[close, 0] - q[:, :1]) / 2) ** 2 + np.cos(q[:, :1]) * np.cos(at[close, 0]) * np.sin((at[close, 1] - q[:, 1:]) / 2) ** 2
+        out.append(mine[far.argmin(1)])
+    return np.concatenate(out)
+
+
 def find(text):
     """The biggest town whose name starts with this."""
     want = text.strip().lower()
@@ -56,6 +95,11 @@ def find(text):
 
 
 if __name__ == "__main__":
+    spots = [(-77.53, 38.94), (-77.58, 37.66), (-76.78, 39.16), (-76.55, 39.17)]
+    assert within(spots, "Virginia", ["US"]).tolist() == [True, True, False, False], "two in Virginia, two in Maryland"
+    assert within(spots, "Commonwealth", ["US"]).all() and within(spots, "", []).all() and within(spots, "Virginia", ["ES"]).all(), "not a state there"
+    assert within([(-5.98, 37.39), (-3.70, 40.42)], "Andalusia region", ["ES"]).tolist() == [True, False] and len(within([], "Virginia", ["US"])) == 0
+    assert all(within([s], "Virginia", ["US"])[0] == (near(s[1], s[0], ("US",))["region"] == "Virginia") for s in spots), "the same state as under the picture"
     assert near(11.83, 109.05, ("VN",))["country"] == "Vietnam"
     assert near(43.07, 11.6)["region"] == "Tuscany" and near(48.86, 2.35)["country"] == "France"
     assert near(-3, -65)["country"] == "Brazil" and near(0, 179.99) == near(0, -179.99)
