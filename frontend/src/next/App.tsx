@@ -975,7 +975,7 @@ function Copy({ text }: { text: string }) {
 }
 
 const ASKS = ['Show me new gold mines in Peru', 'Which saved searches do you have about forests?', 'Find new solar farms in Chile and show me the clearest one, before and after']
-const MCP = location.origin + '/mcp'
+const MCP = (import.meta.env.DEV ? 'https://similar.earth' : location.origin) + '/mcp' // the dev server has no connector
 const JSON_FILE = `{ "mcpServers": { "similar-earth": { "url": "${MCP}" } } }`
 
 // Name, steps, then something to paste. From each app's own documentation, December 2026
