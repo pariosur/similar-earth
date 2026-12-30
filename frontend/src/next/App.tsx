@@ -43,6 +43,8 @@ const PATHS = {
   grid: 'M3 3h5.500v5.500H3zM11.500 3H17v5.500h-5.500zM3 11.500h5.500V17H3zM11.500 11.500H17V17h-5.500z',
   done: 'M4 10.500l4 4 8-9',
   close: 'M5 5l10 10M15 5L5 15',
+  sun: 'M10 6.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM10 1.500v2M10 16.500v2M1.500 10h2M16.500 10h2M4 4l1.400 1.400M14.600 14.600L16 16M4 16l1.400-1.400M14.600 5.400L16 4',
+  moon: 'M16.500 11.800A7 7 0 0 1 8.200 3.500a7 7 0 1 0 8.300 8.300z',
 }
 const Icon = ({ name }: { name: keyof typeof PATHS }) => (
   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -60,13 +62,36 @@ const Logo = () => (
   </Link>
 )
 
-/** Everybody's own page: their searches, and signing in or out. */
+/** Light or dark. It follows the device until somebody picks one here. new.html applies the pick before the page is drawn. */
+const Theme = () => {
+  const [dark, setDark] = useState(() => getComputedStyle(document.documentElement).getPropertyValue('--dark').trim() === '1')
+  const pick = () => {
+    const next = dark ? 'light' : 'dark'
+    document.documentElement.dataset.theme = next
+    try {
+      localStorage.setItem('theme', next)
+    } catch {
+      // private windows may not keep it
+    }
+    setDark(!dark)
+  }
+  return (
+    <button onClick={pick} aria-label={dark ? 'Use light mode' : 'Use dark mode'} className="flex size-11 flex-none items-center justify-center rounded-full hover:bg-fg/10">
+      <Icon name={dark ? 'sun' : 'moon'} />
+    </button>
+  )
+}
+
+/** Light or dark, and everybody's own page: their searches, and signing in or out. */
 const Mine = () => {
   const me = useMe()
   return (
-    <Link to="?mine=1" className="flex h-11 flex-none items-center rounded-full px-3 text-[15px] font-semibold hover:bg-white/10">
+    <span className="flex items-center">
+    <Theme />
+    <Link to="?mine=1" className="flex h-11 flex-none items-center rounded-full px-3 text-[15px] font-semibold hover:bg-fg/10">
       {me?.email ? 'My searches' : 'Sign in'}
     </Link>
+    </span>
   )
 }
 
@@ -136,7 +161,7 @@ function Answer({ error, reply, pick, start }: { error: string; reply: Reply | n
   if (reply.status === 'confirm')
     return (
       <div className="mt-4 rounded-[14px] bg-card p-4 md:p-5">
-        <p className="text-[13px] font-bold tracking-wide text-gold uppercase">Is this right?</p>
+        <p className="text-[13px] font-bold tracking-wide text-accent uppercase">Is this right?</p>
         <p className="mt-1 text-lg font-bold">{reply.title}</p>
         <p className="mt-1 text-[15px] text-soft">We will look for: {reply.message}</p>
         <button className="btn btn-gold mt-4 w-full md:w-auto md:px-8" onClick={() => start(reply.go!)}>
@@ -253,7 +278,7 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
           <h1 className="text-[30px] leading-[1.2] font-bold tracking-tight text-balance md:text-[46px] md:leading-[1.12]">Find anywhere on Earth that</h1>
           <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-[18px] bg-card p-1.5 md:mx-auto md:mt-5 md:max-w-[640px]" role="group" aria-label="What to find">
             {WAYS.map((w, i) => (
-              <button key={w.text} aria-pressed={looks === !!i} onClick={() => pick(!!i)} className={`h-14 rounded-[13px] px-1 text-[17px] font-bold tracking-tight md:h-[68px] md:text-[28px] ${looks === !!i ? 'bg-gold text-ink' : 'hover:bg-white/10'}`}>
+              <button key={w.text} aria-pressed={looks === !!i} onClick={() => pick(!!i)} className={`h-14 rounded-[13px] px-1 text-[17px] font-bold tracking-tight md:h-[68px] md:text-[28px] ${looks === !!i ? 'bg-gold text-night' : 'hover:bg-fg/10'}`}>
                 {w.text}
               </button>
             ))}
@@ -266,9 +291,9 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={500}
-            className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-white/60 md:text-[17px]"
+            className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-fg/65 md:text-[17px]"
           />
-          <button aria-label="Search" disabled={busy} className="flex size-11 flex-none items-center justify-center rounded-full bg-gold text-ink disabled:animate-pulse md:size-[52px]">
+          <button aria-label="Search" disabled={busy} className="flex size-11 flex-none items-center justify-center rounded-full bg-gold text-night disabled:animate-pulse md:size-[52px]">
             <Icon name="go" />
           </button>
         </form>
@@ -281,7 +306,7 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
           )}
           <Answer error={error} reply={reply} pick={(o) => send({ question: `${text} (${o})`, looks, sure: true })} start={(id) => send({ go: id })} />
         </div>
-          <Link to={looks ? '?pick=1&looks=1' : '?pick=1'} className="btn mt-3 hover:bg-white/10 md:mx-auto md:mt-4 md:w-fit md:px-6">
+          <Link to={looks ? '?pick=1&looks=1' : '?pick=1'} className="btn mt-3 hover:bg-fg/10 md:mx-auto md:mt-4 md:w-fit md:px-6">
             <Icon name="pin" />
             Or pick a place on the map
           </Link>
@@ -301,14 +326,14 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
 
 const Page = ({ title, back, children }: { title: string; back: string; children: ReactNode }) => (
   <div className="flex min-h-dvh flex-col">
-    <header className="flex items-center gap-1 px-5 py-4 md:gap-8 md:border-b md:border-white/10 md:px-8">
+    <header className="flex items-center gap-1 px-5 py-4 md:gap-8 md:border-b md:border-fg/10 md:px-8">
       <span className="hidden md:block">
         <Logo />
       </span>
       <Link to={back} aria-label="Back" className="-ml-3 flex size-11 flex-none items-center justify-center md:hidden">
         <Icon name="back" />
       </Link>
-      <Link to={'?' + new URLSearchParams({ q: title })} aria-label={`Change the search: ${title}`} className="h-11 max-w-[620px] min-w-0 flex-1 truncate rounded-full border border-white/15 bg-card px-4 text-sm leading-[42px]">
+      <Link to={'?' + new URLSearchParams({ q: title })} aria-label={`Change the search: ${title}`} className="h-11 max-w-[620px] min-w-0 flex-1 truncate rounded-full border border-fg/15 bg-card px-4 text-sm leading-[42px]">
         {title}
       </Link>
       <span className="hidden md:ml-auto md:block">
@@ -325,8 +350,8 @@ function Working({ d }: { d: Search }) {
   const checking = found && d.step.startsWith('Checked')
   const { seconds = 0, left = 0 } = d
   const row = (state: 'done' | 'now' | 'next', text: string) => (
-    <li className={`flex items-center gap-2.5 ${state === 'next' ? 'text-white/50' : ''}`} aria-current={state === 'now' ? 'step' : undefined}>
-      {state === 'done' ? <span className="text-gold"><Icon name="done" /></span> : <span className={`m-1 size-3 flex-none rounded-full ${state === 'now' ? 'animate-pulse bg-gold' : 'border border-white/40'}`} />}
+    <li className={`flex items-center gap-2.5 ${state === 'next' ? 'text-fg/60' : ''}`} aria-current={state === 'now' ? 'step' : undefined}>
+      {state === 'done' ? <span className="text-accent"><Icon name="done" /></span> : <span className={`m-1 size-3 flex-none rounded-full ${state === 'now' ? 'animate-pulse bg-gold' : 'border border-fg/40'}`} />}
       {text}
     </li>
   )
@@ -337,7 +362,7 @@ function Working({ d }: { d: Search }) {
           <p className="font-bold">Your search is running</p>
           <p className="text-soft">{seconds > 200 ? 'Taking longer than usual' : left > 90 ? 'About 2 minutes left' : left > 45 ? 'About 1 minute left' : 'Less than a minute left'}</p>
         </div>
-        <div role="progressbar" aria-label="Search progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((100 * seconds) / (seconds + left || 1))} className="mt-2.5 h-2 overflow-hidden rounded-full bg-white/10">
+        <div role="progressbar" aria-label="Search progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((100 * seconds) / (seconds + left || 1))} className="mt-2.5 h-2 overflow-hidden rounded-full bg-fg/10">
           <div className="h-full rounded-full bg-gold transition-[width] duration-[2s] ease-linear" style={{ width: `${Math.max(3, (100 * seconds) / (seconds + left || 1))}%` }} />
         </div>
       </div>
@@ -370,7 +395,7 @@ function YearSwitch({ line, set, from, year = LAST }: { line: Line; set: (l: Lin
   return (
     <div className="flex w-full gap-1 rounded-[14px] bg-card p-1 md:w-72" role="group" aria-label="Which year to show">
       {([[100, String(from)], [50, 'Both'], [0, String(year)]] as const).map(([x, text]) => (
-        <button key={x} aria-pressed={x === line.x} onClick={() => set({ x })} className={`h-11 flex-1 rounded-[10px] text-sm font-bold ${x === line.x ? 'bg-gold text-ink' : 'hover:bg-white/10'}`}>
+        <button key={x} aria-pressed={x === line.x} onClick={() => set({ x })} className={`h-11 flex-1 rounded-[10px] text-sm font-bold ${x === line.x ? 'bg-gold text-night' : 'hover:bg-fg/10'}`}>
           {text}
         </button>
       ))}
@@ -480,7 +505,7 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
   const yours = looks && example && (
     <div className="relative">
       <Picture src={picture(d.id, 'e0', LAST)} alt={`Your example, ${example.name}`} className="aspect-[5/2]! rounded-[14px] md:aspect-[16/9]!" />
-      <span className="absolute top-3 left-3 rounded-md bg-ink/85 px-2.5 py-1 text-[13px] font-bold">{d.examples.length > 1 ? `One of ${d.examples.length} examples` : 'Your example'}: {example.name}</span>
+      <span className="absolute top-3 left-3 rounded-md bg-night/85 text-white px-2.5 py-1 text-[13px] font-bold">{d.examples.length > 1 ? `One of ${d.examples.length} examples` : 'Your example'}: {example.name}</span>
     </div>
   )
   const detail = open && <Detail d={d} p={open} list={shown.map(({ p }) => p)} to={to} />
@@ -505,7 +530,7 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
           {countries.length > 1 && (
             <div className="flex gap-2 overflow-x-auto md:flex-wrap" role="group" aria-label="Show one country">
               {['', ...countries].map((c) => (
-                <button key={c} aria-pressed={c === country} onClick={() => setCountry(c)} className={`h-11 flex-none rounded-full border px-3.5 text-[13px] ${c === country ? 'border-gold bg-gold font-bold text-ink' : 'border-line font-semibold'}`}>
+                <button key={c} aria-pressed={c === country} onClick={() => setCountry(c)} className={`h-11 flex-none rounded-full border px-3.5 text-[13px] ${c === country ? 'border-gold bg-gold font-bold text-night' : 'border-line font-semibold'}`}>
                   {c || 'All'}
                 </button>
               ))}
@@ -632,14 +657,14 @@ function Detail({ d, p, list, to }: { d: Search; p: Place; list: Place[]; to: (p
   }
   const step = (on: boolean, href: string, label: string, icon: ReactNode) =>
     on ? (
-      <Link to={href} aria-label={label} className="flex size-11 items-center justify-center rounded-full bg-card hover:bg-white/10">{icon}</Link>
+      <Link to={href} aria-label={label} className="flex size-11 items-center justify-center rounded-full bg-card hover:bg-fg/10">{icon}</Link>
     ) : (
       <span className="flex size-11 items-center justify-center opacity-25">{icon}</span>
     )
   const big = (place: string, label: string) => (
     <div className="relative">
       <Picture src={picture(d.id, place, LAST)} alt={label} className="rounded-[14px]" />
-      <span className="absolute top-2 left-2 rounded-md bg-ink/85 px-2 py-0.5 text-xs font-bold">{label}</span>
+      <span className="absolute top-2 left-2 rounded-md bg-night/85 text-white px-2 py-0.5 text-xs font-bold">{label}</span>
     </div>
   )
   return (
@@ -666,7 +691,7 @@ function Detail({ d, p, list, to }: { d: Search; p: Place; list: Place[]; to: (p
             <h3 className="text-[13px] font-semibold">Compare {first(d)} with</h3>
             <div className="mt-2 flex gap-1" role="group" aria-label={`Year to compare with ${first(d)}`}>
               {YEARS.filter((y) => y > first(d)).map((y) => (
-                <button key={y} aria-pressed={y === year} aria-label={String(y)} onClick={() => setYear(y)} className={`h-11 flex-1 rounded-[10px] text-xs font-bold ${y === year ? 'bg-gold text-ink' : 'hover:bg-white/10'}`}>
+                <button key={y} aria-pressed={y === year} aria-label={String(y)} onClick={() => setYear(y)} className={`h-11 flex-1 rounded-[10px] text-xs font-bold ${y === year ? 'bg-gold text-night' : 'hover:bg-fg/10'}`}>
                   {`'${y % 100}`}
                 </button>
               ))}
@@ -751,7 +776,7 @@ function PickPlace({ looks }: { looks: boolean }) {
           <Link to={looks ? '?looks=1' : ''} aria-label="Back" className="flex size-11 flex-none items-center justify-center rounded-full bg-ink/90">
             <Icon name="back" />
           </Link>
-          <input name="town" aria-label="Search for a town" placeholder="Search for a town" onChange={() => setNone(false)} className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink/90 px-4 text-base placeholder:text-white/60" />
+          <input name="town" aria-label="Search for a town" placeholder="Search for a town" onChange={() => setNone(false)} className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink/90 px-4 text-base placeholder:text-fg/65" />
         </form>
       </div>
       <div className="flex flex-col gap-3 bg-ink p-5 md:absolute md:top-20 md:left-8 md:w-[360px] md:rounded-[18px]">
@@ -794,8 +819,9 @@ function OldMap({ id }: { id: string }) {
 
 const Simple = ({ title, children }: { title: string; children: ReactNode }) => (
   <div className="flex min-h-dvh flex-col">
-    <header className="px-5 pt-4 md:px-8">
+    <header className="flex items-center justify-between px-5 pt-4 md:px-8">
       <Logo />
+      <Theme />
     </header>
     <main className="mx-auto w-full max-w-[1120px] px-5 pt-8 pb-10 md:px-6">
       <h1 className="text-[28px] font-bold tracking-tight md:text-[36px]">{title}</h1>
@@ -835,7 +861,7 @@ function MySearches() {
         me.email && <p className="mt-6 text-[15px]">Nothing here yet. Searches you start or ask for will show up here.</p>
       )}
       {me.email && (
-        <section className="mt-12 flex flex-wrap items-center gap-3 border-t border-white/10 pt-6">
+        <section className="mt-12 flex flex-wrap items-center gap-3 border-t border-fg/10 pt-6">
           <button className="btn px-6" onClick={() => leave(false)}>Sign out</button>
           {sure ? (
             <>

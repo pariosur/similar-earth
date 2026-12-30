@@ -67,7 +67,7 @@ export default function MapView({ dots = [], center, onCenter }: { dots?: Dot[];
       const el = document.createElement(d.href ? 'a' : 'span')
       el.setAttribute('aria-label', d.label)
       el.title = d.label
-      el.className = d.number ? 'number border-2 border-ink' : 'block size-3.5 rounded-full bg-white border-[3px] border-ink'
+      el.className = d.number ? 'number border-2 border-night' : 'block size-3.5 rounded-full bg-white border-[3px] border-night'
       el.textContent = d.number ? String(d.number) : ''
       if (d.href) {
         el.setAttribute('href', d.href)
