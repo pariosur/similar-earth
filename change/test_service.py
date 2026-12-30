@@ -185,10 +185,8 @@ assert (d["status"], "try again" in d["note"]) == ("failed", True), "a map serve
 V.agent.examples = examples
 assert V.one(ask()["id"])["status"] == "done", "and it can be tried again"
 V.S.looks_any = lambda points, n: [dict(row=i, col=0, lat=float(i), lon=9.0, warmer=None, like=i % 2) for i in range(6)] if points[0][0] else None
-V.agent.alike, liked = lambda e, p: (0, e["name"]), "11111111-1111-1111-1111-111111111111"
-V.urllib.request.urlopen = lambda url, timeout: V.io.BytesIO(json.dumps(dict(title="My farms", slug="", pins=[dict(lat=5, lng=6, label="A"), dict(lat=7, lng=8)])).encode())
-d = V.one(V.old_map(liked)["id"])
-assert (d["id"], d["title"], [e["name"] for e in d["examples"]]) == (f"map-{liked}", "My farms", ["A", "Near X"]), "an old link still opens"
+V.agent.alike = lambda e, p: (0, e["name"])
+d = V.one(V.looks_any("farms", "My farms", [dict(name="A", lat=5, lon=6), dict(name="Near X", lat=7, lon=8)])["id"])
 assert [p["change"] for p in d["places"][:2]] == ["A", "Near X"], "each place is compared with the pin it is most like"
 assert refused(lambda: V.looks_any("sea", "Sea", [dict(name="", lat=0, lon=0)]), 404)
 points = np.array([[i, 0.0] for i in range(8)])
@@ -208,4 +206,8 @@ spec.update(countries=["EC"])
 assert refused(ask, 429), "no new search when it could pass the day's limit"
 spec.update(countries=["PE"], what="a gold mine")
 assert ask()["status"] == "done", "saved ones still work"
+V.save("avocado", dict(next(x for x in V.everything() if x["status"] == "done"), id="avocado"))
+assert V.old_map(next(V.uuid.UUID(k) for k, v in V.OLD.items() if v == "avocado"))["id"] == "avocado", "an old link opens the saved search"
+assert refused(lambda: V.old_map(V.uuid.uuid4()), 404)
+assert len(V.OLD) == 14
 print("all good")

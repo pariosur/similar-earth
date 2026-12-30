@@ -8,7 +8,7 @@ POST /changes {"of": "ID", "since": 2021}  a saved change search again, only wha
 POST /changes {..., "changed": true}   says what changed there, and asks where to look for more. Send the answer back with that lat and lon
 GET  /changes                          finished searches, for the home page
 GET  /changes/ID                       the step it is at and the places so far
-GET  /old/UUID                         a map from the first version of the app, as a search
+GET  /old/UUID                         one of the 14 maps of the first version of the app, as a search
 GET  /near?lat=1&lon=2, /find?q=Cusco  the town at a point, and the point of a town
 GET, POST, DELETE /me                  their searches and how many are left, sign in, and sign out. DELETE /me?forget=true deletes the account
 POST /changes/ID/more                  up to 20 places instead of 10
@@ -29,7 +29,6 @@ import json
 import os
 import re
 import time
-import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -69,7 +68,6 @@ FLAGS = 2  # different visitors before a place is hidden
 judge.MAX_DOLLARS = float("inf")  # that cap is per process. Here a search makes at most 120 checks and the day has a limit
 POOL, BATCH, SLOW = 36, 12, 25  # "looks like": places to compare with the example at most, at once, and seconds to wait for them
 jobs = ThreadPoolExecutor(2)
-MAPS = os.environ.get("CHANGE_MAPS", "http://localhost:8080/api/maps/")  # maps people made in the first version of the app
 quick = ThreadPoolExecutor(4)  # "looks like" takes seconds, so it must not wait behind two long searches
 
 
@@ -357,25 +355,28 @@ def looks_any(name, title, pins):
     return public(load(name))
 
 
+# links to the maps of the first version of the app. All were our own, and each is a saved search now
+OLD = {
+    "6595b796-2a86-55fe-8046-c6504af8a7ce": "avocado",
+    "b59b1774-92f6-5bf7-ac59-2c08f90c6ab0": "cacao",
+    "e15be847-395a-53a7-ac24-05556be81815": "coffee",
+    "83247daf-70b1-5dc3-ada3-ae94802857f2": "desert-regions",
+    "40cc865b-ae44-50f2-9979-069c19d83bdf": "glaciers",
+    "8991ae21-653a-5423-a40b-7add915aadc0": "macadamia",
+    "f1aa058d-e274-59af-986c-ef4a5d9448f9": "mangroves",
+    "d7a24c69-92ae-5a52-baf8-9ebf2679f82d": "solar-farms",
+    "86208fbb-e832-5a17-a4a5-8d608daeac1e": "sugarcane",
+    "c57fb695-19b5-5470-bb76-d324fdcd1812": "tropical-beaches",
+    "c9779a70-806e-55d3-83cc-235255e00bd3": "tropical-dry-forest",
+    "9369da68-f227-57fa-b7ef-ab88300872db": "volcanic-terrain",
+    "45d391ed-0047-5d54-986d-fae6deffeeb2": "wildfire-zones",
+    "81f4075f-9786-58db-9229-82b8a2aff29f": "wine-grapes",
+}
+
+
 @app.get("/old/{map_id}")
 def old_map(map_id: uuid.UUID):
-    """A link from the first version of the app. Opens as a "looks like" search with the pins of that map."""
-    if d := load(f"map-{map_id}"):
-        return public(d)
-    if spend(0) >= DAY_LIMIT:
-        raise HTTPException(429, "Today's limit for new searches is reached. Please try again tomorrow.")
-    try:
-        m = json.loads(urllib.request.urlopen(MAPS + str(map_id), timeout=10).read())
-    except (OSError, ValueError):
-        raise HTTPException(404, "This map no longer exists.")
-    if load(m.get("slug") or "-"):  # a featured map
-        return public(load(m["slug"]))
-    pins = [dict(name=(p.get("label") or "")[:80], lat=p["lat"], lon=p["lng"]) for p in m["pins"] or []]
-    for p in pins:
-        p["name"] = p["name"] or names.near(p["lat"], p["lon"])["name"]
-    if not pins:
-        raise HTTPException(404, "This map has no pins.")
-    return looks_any(f"map-{map_id}", m["title"][:100], pins)
+    return public(find(OLD.get(str(map_id), "-")))
 
 
 def begin_search(spec, sure=True, who=None):

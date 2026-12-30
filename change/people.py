@@ -14,7 +14,7 @@ FREE = int(os.environ.get("CHANGE_FREE", 1))  # new searches without an account,
 DAILY = int(os.environ.get("CHANGE_DAILY", 3))  # new searches a day with one
 ASKS = int(os.environ.get("CHANGE_ASKS", 40))  # questions a day from one person or address, also the free ones. Each costs us up to a few cents
 PROXY = os.environ.get("CHANGE_PROXY", "")  # address of our own server when similar.earth passes visitors on from there. It adds their address before its own
-COOKIE, KEEP = "similar", 90 * 86400  # seconds until they have to sign in again
+COOKIE, KEEP = "__session", 90 * 86400  # the only cookie Firebase Hosting lets through, and seconds until they have to sign in again
 seen = {}  # ponytail: searches and questions today by network address, in memory. Old days go when it restarts. Move to Firestore if Cloud Run runs more than one copy
 
 

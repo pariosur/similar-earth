@@ -19,6 +19,6 @@ COPY poc/change-search/data/aef_index.parquet poc/change-search/data/
 COPY --from=page /page/dist page/
 RUN useradd app && mkdir /disk && chown app /disk
 USER app
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MALLOC_ARENA_MAX=2 CHANGE_DISK=/disk CHANGE_PAGE=/app/page CHANGE_MAPS=https://similar.earth/api/maps/
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MALLOC_ARENA_MAX=2 CHANGE_DISK=/disk CHANGE_PAGE=/app/page
 # One process: the limits and what is kept in memory count on it. The access log is off, because it would keep addresses
 CMD ["sh", "-c", "exec uvicorn --app-dir change service:app --host 0.0.0.0 --port ${PORT:-8080} --no-access-log"]
