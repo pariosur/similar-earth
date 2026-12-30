@@ -106,7 +106,7 @@ const Credits = () => (
 
 const Warning = () => (
   <p className="text-[13px] leading-snug text-soft">
-    Found by AI from satellite data. Some results will be wrong. Nobody has checked these places on the ground.
+    Found with AlphaEarth, Google&apos;s satellite model, then checked in pictures by a vision model. Nobody has visited these places, so expect some mistakes.
   </p>
 )
 
@@ -690,7 +690,7 @@ function Detail({ d, p, list, to }: { d: Search; p: Place; list: Place[]; to: (p
       )}
       {p.change && (
         <div className="rounded-[14px] bg-card p-3 text-sm leading-snug">
-          <div className="tag mb-1">{looks ? 'Why it matches' : `What the AI saw in ${LAST}`}</div>
+          <div className="tag mb-1">{looks ? 'Why it matches' : `What the pictures show in ${LAST}`}</div>
           {sentence(p.change)}
         </div>
       )}

@@ -23,7 +23,7 @@ async def main():
         assert "New gold mines in Peru" in str(listed) and "Busy" not in str(listed)
         text = (await call("get_search", {"id": "gold-mine-pe"})).content[0].text
         d = json.loads(text)
-        assert [p.get("looks_older_than_asked") for p in d["places"]] == [None, True] and "70%" in d["dates"] and "wrong" in d["warning"]
+        assert [p.get("looks_older_than_asked") for p in d["places"]] == [None, True] and "70%" in d["dates"] and "mistakes" in d["warning"]
         assert "SECRET" not in text, "never the question as it was typed"
         seen = await call("see_place", {"id": "gold-mine-pe", "place": "77"})
         assert [x.type for x in seen.content] == ["text", "image", "text", "image", "text", "text"], "before, after, link and warning"
