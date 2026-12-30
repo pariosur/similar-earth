@@ -109,6 +109,11 @@ assert phone.me()["email"] == ""
 ana(V.sign_out, forget=True)
 assert not any(f.startswith("_person-g") for f in os.listdir(V.SAVED)) and V.load(a), "the account is gone, the public search stays"
 
+P.ASKS, bot = 5, Browser("66")
+codes = [refused(lambda: bot(V.asked, V.Ask(question="ab")), 429) for _ in range(7)]
+assert codes == [False] * 5 + [True] * 2, "nobody can use up the day for everyone"
+P.ASKS = 1000
+
 P.google, V.URL, V.ROBOT = lambda c, audience: dict(email=c, email_verified=True), "https://us", "robot"
 runs = []
 V.work = runs.append

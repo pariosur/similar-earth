@@ -20,7 +20,7 @@ from rasterio.windows import Window
 
 ROOT = os.environ.get("CHANGE_DISK", os.path.dirname(os.path.abspath(__file__)) + "/data") + "/judge/"
 os.makedirs(ROOT, exist_ok=True)
-os.environ.update(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="4", GDAL_HTTP_RETRY_DELAY="1", GDAL_HTTP_TIMEOUT="60")
+os.environ.update(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="4", GDAL_HTTP_RETRY_DELAY="1", GDAL_HTTP_TIMEOUT="60", GDAL_CACHEMAX="64")  # MB. By default it keeps 5% of the memory
 PC = "https://planetarycomputer.microsoft.com/api/"
 PROJECT, MODEL = "tierra-ai", os.environ.get("JUDGE_MODEL", "gemini-3.8-flash")
 # dollars per token in and out, December 2026. The 3.5 Flash-Lite price is a guess, set high.

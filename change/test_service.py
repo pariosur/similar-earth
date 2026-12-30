@@ -101,11 +101,11 @@ name = ask()["id"]
 d = V.one(name)
 assert (len(d["places"]), d["more"]) == (10, True), "10 at first"
 V.S.search = lambda *a, **k: 1 / 0
-V.more(name)
+V.more(name, visitor("1"))
 d = V.one(name)
 assert (d["status"], len(d["places"]), d["more"]) == ("done", 10, True), "a failed try for more keeps the 10"
 V.S.search = rounds
-V.more(name)
+V.more(name, visitor("1"))
 d = V.one(name)
 assert (len(d["places"]), d["more"]) == (20, False), "20 at most"
 assert not V.one("gold-mine-pe")["more"], "nothing more to find"
@@ -135,7 +135,7 @@ d = V.ask(V.Ask(lat=1, lon=2))
 assert (d["mode"], d["status"], d["more"]) == ("looks", "done", True)
 assert [p["place"] for p in d["places"]] == [f"{i}-0" for i in (0, 2, 4, 6, 7, 8, 9, 10, 11, 12)], "not its own region, and not the one that looks different"
 assert (d["places"][0]["change"], V.load(d["id"])["places"][10]["place"]) == ("small fields", "5-0"), "a failed comparison still shows the place"
-V.more(d["id"])
+V.more(d["id"], visitor("1"))
 assert (len(V.one(d["id"])["places"]), V.one(d["id"])["more"]) == (20, False)
 warm = dict(spec, mode="looks", place=1, spots=[dict(name="Tuscany", lat=9, lon=9)], without=[], climate="warmer", min_c=None, max_c=None, by_min=None, by_max=None)
 V.agent.understand = lambda q, saved, looks: dict(warm)

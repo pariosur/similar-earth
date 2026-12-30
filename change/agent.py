@@ -14,6 +14,7 @@ import math
 import os
 import re
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -27,6 +28,7 @@ import judge as J  # noqa: E402
 from judge import MODEL, PRICE, PROJECT, fetch, judge, token  # noqa: E402
 
 BEFORE, AFTER = 2018, 2025
+reading = threading.Semaphore(8)  # satellite files open at once, over all searches. Each takes about 40 MB
 WANT, TRY, NEAR_KM = 8, 40, 5  # examples to collect, places to check at most, least distance between two examples
 TILES, PER_TILE = 100, 4  # embedding tiles (82 km) to read at most, places to check from each
 # OpenStreetMap numbers things in the order they are added. These were reached in mid-2018, so anything lower is too old to be new.
@@ -371,7 +373,7 @@ def changed(places):
     jobs.sort(key=lambda j: -sum(20 if places[n]["year"] or not places[n]["rank"] else 1 for n, _, _ in j[4]))
 
     def read(q):
-        with rasterio.open("/vsicurl/" + q["path"].replace("gs://", "https://storage.googleapis.com/"), overview_level=4) as ds:
+        with reading, rasterio.open("/vsicurl/" + q["path"].replace("gs://", "https://storage.googleapis.com/"), overview_level=4) as ds:
             assert ds.transform.e > 0  # rows run south to north
             a = ds.read()
         v = (a / np.float32(127.5)) ** 2 * np.sign(a)

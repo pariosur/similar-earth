@@ -378,6 +378,8 @@ def begin_search(spec, sure=True, who=None):
 @app.post("/changes")
 def asked(q: Ask, request: Request, response: Response):
     who = people.who(request)
+    if people.too_many(who):
+        raise HTTPException(429, "That is a lot of questions for one day. Please come back tomorrow. Saved searches still work.")
     out = ask(q, who)
     if "id" in out:
         if who["known"]:
@@ -525,8 +527,10 @@ def picture(name: str, place: str, year: int):
 
 
 @app.post("/changes/{name}/more")
-def more(name: str):
+def more(name: str, request: Request):
     """Shows the ones already found at once. If that is not 20 yet, the search runs on. Its pictures are not paid for twice."""
+    if people.too_many(people.who(request)):
+        raise HTTPException(429, "That is a lot for one day. Please come back tomorrow. Saved searches still work.")
     with lock:
         d = find(name)
         if not public(d)["more"]:

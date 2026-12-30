@@ -12,8 +12,9 @@ from store import drop, load, lock, save
 CLIENT = os.environ.get("CHANGE_GOOGLE_CLIENT", "850854650458-sbmhfs6o3r8c0tn9n1hmkaq6eh4qfacl.apps.googleusercontent.com")  # public. It only works on the addresses listed in the Google console
 FREE = int(os.environ.get("CHANGE_FREE", 1))  # new searches without an account, ever
 DAILY = int(os.environ.get("CHANGE_DAILY", 3))  # new searches a day with one
+ASKS = int(os.environ.get("CHANGE_ASKS", 40))  # questions a day from one person or address, also the free ones. Each costs us up to a few cents
 COOKIE, KEEP = "similar", 90 * 86400  # seconds until they have to sign in again
-seen = {}  # ponytail: new searches today by network address, in memory. Move to Firestore if Cloud Run runs more than one copy
+seen = {}  # ponytail: searches and questions today by network address, in memory. Old days go when it restarts. Move to Firestore if Cloud Run runs more than one copy
 
 
 def digest(text):
@@ -56,6 +57,14 @@ def remember(p, search, new=False):
         save("_person-" + p["id"], doc)
         if new and not p["email"]:
             seen[today(), p["address"]] = seen.get((today(), p["address"]), 0) + 1
+
+
+def too_many(p):
+    """Counts one more question. Without this, one person could use up everybody's daily limit with "looks like" searches."""
+    key = today(), "asks", p["id"] if p["email"] else p["address"]
+    with lock:
+        seen[key] = seen.get(key, 0) + 1
+        return seen[key] > ASKS
 
 
 def mine(p):
