@@ -207,6 +207,7 @@ function Answer({ error, reply, pick, start }: { error: string; reply: Reply | n
           ))}
         </div>
       )}
+      {reply.status === 'ask' && reply.options.length > 0 && !reply.lat && <p className="mt-3 text-[13px] text-soft">Something else? Add it to your words above.</p>}
     </div>
   )
 }
@@ -337,7 +338,7 @@ function Tile({ x, tab }: { x: Saved; tab?: boolean }) {
 }
 
 const WAYS = [
-  { text: 'changed like this', hint: 'Describe something new. See each place before and after, from 2018 to 2025.', try: 'New solar farms in Chile' },
+  { text: 'changed like this', hint: 'Describe something new, and where. See each place before and after, from 2018 to 2025.', try: 'New solar farms in Chile' },
   { text: 'looks like this', hint: 'Name a place or a landscape. See where else on Earth looks the same.', try: 'Places like Tuscany, but warmer' },
 ]
 

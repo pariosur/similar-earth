@@ -122,6 +122,9 @@ assert [e["place"] for e in V.one(d["id"])["examples"]] == ["e1"] and tables[-1]
 assert V.ask(V.Ask(go=d["id"], agree=True)).get("status") != "check"
 
 spec.update(countries=[], what="a dam")
+r = ask()
+assert (r["status"], r["options"][-1]) == ("ask", "Anywhere in the world"), "the whole world only if they say so"
+spec.update(worldwide=True)
 V.agent.examples = lambda s, count: examples(s, 0)
 assert V.one(ask()["id"])["status"] == "none"
 V.agent.examples = examples

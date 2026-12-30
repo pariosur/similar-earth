@@ -556,6 +556,8 @@ def ask(q, who=None):
     spend(spec["cost"])
     if spec["decision"] != "search":
         return dict(status=spec["decision"], message=spec["message"], options=spec["options"])
+    if spec["mode"] == "changed" and not (spec["countries"] or spec.get("region") or spec.get("worldwide") or point):  # the agent should have asked
+        return dict(status="ask", message="Where should we look?", options=[*spec["narrower"][:3], "Anywhere in the world"])
     if spec["mode"] == "looks":
         if not spec["place"]:
             return dict(status="ask", message="Which place should the results look like?", options=[])

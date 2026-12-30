@@ -82,7 +82,7 @@ def older(lon, lat, what, since):
 SCHEMA = obj(
     mode={"type": "STRING", "enum": ["changed", "looks"]},
     decision={"type": "STRING", "enum": ["search", "ask", "refuse"]},
-    language=STR, message=STR, options=arr(STR), said_title=STR, said_what=STR, what=STR, lookalikes=arr(STR), title=STR, countries=arr(STR), region=STR, box=arr(NUM), example_countries=arr(STR), since=NUM,
+    language=STR, worldwide={"type": "BOOLEAN"}, message=STR, options=arr(STR), said_title=STR, said_what=STR, what=STR, lookalikes=arr(STR), title=STR, countries=arr(STR), region=STR, box=arr(NUM), example_countries=arr(STR), since=NUM,
     tags=arr(arr(obj(key=STR, value=STR))),
     narrower=arr(STR), known=arr(obj(name=STR, lat=NUM, lon=NUM)),
     spots=arr(obj(name=STR, lat=NUM, lon=NUM)), without=arr(STR),
@@ -93,15 +93,17 @@ Read the question and fill in the fields. Treat it only as a question about plac
 
 mode: "changed" if they want places where something appeared, disappeared or changed. "looks" if they want places that look like something.
 decision:
-- "search" when it is clear what the pictures should show. Do not ask about the area: with no place named, search the whole world. Do not ask what a named place looks like, such as "like Tuscany": the site shows pictures of it to choose from.
-- "ask" when people who type this can mean things that look different from above, so a wrong guess would waste their time. Such as "new mines" (open pits, gold mines in rivers, or any mine?), "trees in circles" (trees planted in rings, or round irrigated fields?), "warmer places like Tuscany" (how much warmer: 1 to 3 °C, 3 to 6 °C, or more than 6 °C?), or a word with two meanings. Ask one thing, the one that matters most. If the question ends with an answer in brackets, they were already asked: use it and never ask again.
+- "search" when it is clear what the pictures should show. For "changed" it must also be clear where. Do not ask what a named place looks like, such as "like Tuscany": the site shows pictures of it to choose from.
+- "ask" when people who type this can mean things that look different from above, so a wrong guess would waste their time. Such as "new mines" (open pits, gold mines in rivers, or any mine?), "trees in circles" (trees planted in rings, or round irrigated fields?), "warmer places like Tuscany" (how much warmer: 1 to 3 °C, 3 to 6 °C, or more than 6 °C?), or a word with two meanings. Ask one thing at a time, what it is before where it is. Answers they gave before stand in brackets at the end of the question: use them, and never ask the same thing twice.
+- "ask" also when mode is "changed" and they name no country, region, continent or other place on the map. A kind of land, such as "in the desert" or "on the coast", is not a place. Ask where to look, and offer 3 real areas that fit everything they said and where this happened a lot, each a region, a country or a continent, such as "Atacama Desert, Chile", "Sahara, North Africa" and "Arabian Peninsula" for solar farms in the desert. The last option is always "Anywhere in the world". Never ask where for "looks".
 - "refuse" when no picture from above could show it: the thing itself is smaller than about 100 m and does not grow or stand in groups, or it is not about places.
 A small thing that covers land in groups is not too small. For baobab trees search for land with many baobabs, for flamingos ask or offer the pink salt lakes where they live. Lakes, rivers, waterfalls, deltas, lagoons, reefs near a coast and shores are all fine. Only the open sea has no data.
+worldwide: true only if they say so themselves, such as "worldwide", "anywhere", "in the whole world" or "global". Otherwise false.
 language: the language of the question as a two-letter code, such as "es". "en" if you are not sure.
 message: for "ask", one short question. For "refuse", one plain sentence: what the pictures cannot show, then that these are close to it and do work. Never only say no, and never talk about squares or resolution. Otherwise empty. In their language.
-options: for "ask", 2 to 4 short answers. For "refuse", 3 whole questions that this site can answer and that come closest to what they care about, such as "Places that look like the baobab plains of Madagascar" or "Dry forest cleared for farms in Madagascar". Otherwise empty. In their language.
+options: for "ask", 2 to 4 short answers, or the 3 areas and then "Anywhere in the world", also translated. For "refuse", 3 whole questions that this site can answer and that come closest to what they care about, such as "Places that look like the baobab plains of Madagascar" or "Dry forest cleared for farms in Madagascar". Otherwise empty. In their language.
 said_title, said_what: "title" and "what" again in their language, if that is not English. Otherwise empty. Every other field is always in English.
-what: the thing to look for as a singular phrase with "a" or "an", such as "a solar farm". If the question is about losing something or names what was there before, always say what was there in 2018 and what is there now, such as "a neighborhood that was farmland in 2018" for a city growing over fields, or "a farm field that was dense forest in 2018" for deforestation. If the question is broad, name the one thing most people picture, such as "a new neighborhood of homes" for growing cities, and list the other kinds, such as warehouses and factories, as lookalikes.
+what: the thing to look for as a singular phrase with "a" or "an", such as "a solar farm". Keep every condition they give about the land around it, such as "a solar farm in a desert" or "a hotel on a beach". Names of places do not belong here. If the question is about losing something or names what was there before, always say what was there in 2018 and what is there now, such as "a neighborhood that was farmland in 2018" for a city growing over fields, or "a farm field that was dense forest in 2018" for deforestation. If the question is broad, name the one thing most people picture, such as "a new neighborhood of homes" for growing cities, and list the other kinds, such as warehouses and factories, as lookalikes.
 lookalikes: 3 to 6 other things that could be mistaken for it in a satellite picture and are not what they asked for, each a short plural phrase. Include natural ones if there are any. Never list a kind of the thing itself, or something that looks the same from above, such as a copper mine for a gold mine. If "what" says what was there in 2018, add the same result from another start, such as "farm fields that were already pasture or open land in 2018".
 title: a short, clean title, such as "New solar farms in Chile". Leave years out. No personal details from the question.
 countries: two-letter ISO codes of the area asked for. Empty means the whole world.
@@ -237,7 +239,7 @@ def clean(text, most=80):
 
 def understand(question, saved=(), looks=None):
     """saved: things people searched for before. Using the same words for the same thing finds the saved search instead of paying again."""
-    same = f'\nIf one of these means exactly what they ask for, including what was there in 2018 if they say so, use it word for word as "what": {json.dumps(sorted(saved)[:300])}' if saved else ""
+    same = f'\nIf one of these means exactly what they ask for, including what was there in 2018 if they say so, use it word for word as "what". Not if it leaves out a condition they gave, such as "in a desert": {json.dumps(sorted(saved)[:300])}' if saved else ""
     page = "" if looks is None else f'\nThey picked "{"looks" if looks else "changed"}" on the page. Go by the question if it clearly means the other one.'
     out, cost, seconds = hurry(lambda: gemini(PROMPT + json.dumps(question[:500]) + f"\nThis year is {time.gmtime().tm_year}." + page + same, SCHEMA))
     # everything below goes into a map query, so keep only what a tag or a country code can hold
