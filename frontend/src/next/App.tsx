@@ -917,23 +917,78 @@ function Copy({ text }: { text: string }) {
 }
 
 const ASKS = ['Show me new gold mines in Peru', 'Which saved searches do you have about forests?', 'Find new solar farms in Chile and show me the clearest one, before and after']
+const MCP = location.origin + '/mcp'
+const JSON_FILE = `{ "mcpServers": { "similar-earth": { "url": "${MCP}" } } }`
+
+// Name, steps, then something to paste. From each app's own documentation, December 2026
+const CHATS: [string, ReactNode[], string?][] = [
+  ['Claude', [
+    <>Open <a className="underline" href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">Claude&apos;s connectors page</a>.</>,
+    <>Click <b>Add</b>, then <b>Add custom connector</b>.</>,
+    <>Paste the address and choose <b>No sign-in</b>. On a Team or Enterprise plan, an owner adds it first.</>,
+  ]],
+  ['ChatGPT', [
+    <>Open <a className="underline" href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">ChatGPT&apos;s plugins page</a> on the web. OpenAI offers this on Business, Enterprise and Edu plans, and an admin may have to do it.</>,
+    <>Click the plus button, then <b>Add custom MCP server</b>.</>,
+    <>Paste the address as the <b>Server URL</b>, choose <b>No authentication</b>, then <b>Create as a plugin</b>.</>,
+    <>Install it, start a new chat, type <b>@</b> and pick it.</>,
+  ]],
+  ['Mistral Vibe (Le Chat)', [
+    <>Open <b>Connectors</b> and click <b>Add Connector</b>.</>,
+    <>Pick the <b>Custom MCP Connector</b> tab and name it <b>similar-earth</b>.</>,
+    <>Paste the address as the <b>Server URL</b> and click <b>Connect</b>.</>,
+  ]],
+  ['LM Studio, for models on your own computer', [
+    <>In the right sidebar, open the <b>Program</b> tab.</>,
+    <>Click <b>Install</b>, then <b>Edit mcp.json</b>, and add this:</>,
+  ], JSON_FILE],
+  ['LibreChat', [
+    <>In the <b>MCP Servers</b> panel, click the plus button.</>,
+    <>Give it a name, paste the address and keep <b>Streamable HTTPS</b>.</>,
+    <>Under <b>Method</b> choose <b>None (Auto-detect)</b>, tick that you trust it, then click <b>Create</b>.</>,
+  ]],
+]
+const TOOLS: [string, ReactNode[], string?][] = [
+  ['Claude Code', [], `claude mcp add --transport http similar-earth ${MCP}`],
+  ['Codex', [], `codex mcp add similar-earth --url ${MCP}`],
+  ['Gemini CLI', [], `gemini mcp add --transport http similar-earth ${MCP}`],
+  ['opencode', [], `opencode mcp add similar-earth --url ${MCP}`],
+  ['Goose', [], `goose session --with-streamable-http-extension "${MCP}"`],
+  ['VS Code', [<>Run <b>MCP: Add Server</b> from the Command Palette.</>, <>Choose <b>HTTP</b> and paste the address.</>]],
+  ['Cursor', [<>Add this to <code>~/.cursor/mcp.json</code>:</>], JSON_FILE],
+]
+
+const Apps = ({ list, open }: { list: typeof CHATS; open?: string }) => (
+  <div className="mt-3 border-t border-line">
+    {list.map(([name, steps, paste]) => (
+      <details key={name} open={name === open} className="group border-b border-line">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-2 font-semibold [&::-webkit-details-marker]:hidden">
+          {name}
+          <span aria-hidden="true" className="text-xl leading-none text-soft group-open:rotate-45">+</span>
+        </summary>
+        <div className="pb-5">
+          {steps.length > 0 && <ol className="flex list-decimal flex-col gap-1.5 pl-5">{steps.map((x, i) => <li key={i}>{x}</li>)}</ol>}
+          {paste && <Copy text={paste} />}
+        </div>
+      </details>
+    ))}
+  </div>
+)
 
 /** How to use the searches from Claude and other assistants. The other side is change/connector.py. */
 const Connect = () => (
   <Simple title="Use Similar Earth in your chatbot">
     <div className="mt-3 flex max-w-[680px] flex-col gap-9 text-[15px] leading-relaxed">
-      <p className="text-soft">
-        Ask Claude, or another assistant that supports MCP connectors, about places that changed. It answers with places from our saved searches, their pictures before and after, and links. Free, and no account needed here.
-      </p>
       <section>
-        <h2 className="text-lg font-bold">In Claude</h2>
-        <ol className="mt-2 flex list-decimal flex-col gap-1.5 pl-5">
-          <li>Open <a className="underline" href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">Claude&apos;s connectors page</a>.</li>
-          <li>Click <b>Add</b>, then <b>Add custom connector</b>.</li>
-          <li>Paste this address and choose <b>No sign-in</b>.</li>
-        </ol>
-        <Copy text={location.origin + '/mcp'} />
-        <p className="mt-3 text-[13px] text-soft">On a Team or Enterprise plan, an owner of the organization adds it first.</p>
+        <p className="text-soft">
+          Ask your assistant about places that changed. It answers with places from our saved searches, their pictures before and after, and links. It is made for any app that supports MCP connectors. Free, and no account needed here.
+        </p>
+        <h2 className="mt-7 text-lg font-bold">The address</h2>
+        <Copy text={MCP} />
+      </section>
+      <section>
+        <h2 className="text-lg font-bold">Add it to your app</h2>
+        <Apps list={CHATS} open="Claude" />
       </section>
       <section>
         <h2 className="text-lg font-bold">Then ask</h2>
@@ -943,9 +998,8 @@ const Connect = () => (
       </section>
       <section>
         <h2 className="text-lg font-bold">For developers</h2>
-        <p className="mt-2">In Claude Code, run this:</p>
-        <Copy text={`claude mcp add --transport http similar-earth ${location.origin}/mcp`} />
-        <p className="mt-4">In any other MCP client, use the address above with the Streamable HTTP transport and no authentication. It has three tools:</p>
+        <Apps list={TOOLS} />
+        <p className="mt-5">For any other MCP client, use the address with the Streamable HTTP transport and no authentication. There are three tools:</p>
         <dl className="mt-3 flex flex-col gap-2">
           {[['list_searches', 'every saved search'], ['get_search', 'the places in one search, with coordinates and links'], ['see_place', 'the pictures of one place']].map(([name, what]) => (
             <div key={name}><dt className="inline"><code className="font-semibold">{name}</code></dt> <dd className="inline text-soft">{what}</dd></div>
