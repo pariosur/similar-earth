@@ -1,10 +1,14 @@
+-include .env
+export
+PGPASSWORD ?= $(POSTGRES_PASSWORD)
+
 .PHONY: dev dev-infra dev-stop
 
 # Start everything for local development
 dev: dev-infra
 	@echo "Starting all services..."
 	@trap 'kill 0' EXIT; \
-	cd python && uvicorn main:app --host 0.0.0.0 --port 8001 --workers 4 & \
+	cd python && uvicorn main:app --host 127.0.0.1 --port 8001 --workers 4 & \
 	sleep 2 && \
 	go run ./cmd/server & \
 	cd frontend && npm run dev & \

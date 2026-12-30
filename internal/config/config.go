@@ -26,7 +26,7 @@ func Load() *Config {
 	}
 	return &Config{
 		Port:             envOrDefault("PORT", "8080"),
-		DatabaseURL:      envOrDefault("DATABASE_URL", "postgres://tierraai:tierraai@localhost:5432/tierraai?sslmode=disable"),
+		DatabaseURL:      envOrDefault("DATABASE_URL", "postgres://tierraai@localhost:5432/tierraai?sslmode=disable"), // the password comes from PGPASSWORD
 		GEEServiceURL:    envOrDefault("GEE_SERVICE_URL", "http://localhost:8001"),
 		GridPath:         envOrDefault("GRID_PATH", "./data/grid.bin"),
 		CacheDir:         envOrDefault("CACHE_DIR", "./cache"),

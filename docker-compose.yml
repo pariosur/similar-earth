@@ -1,4 +1,4 @@
-# For a laptop only. The database password is public, so every port is open to this computer and nobody else.
+# For a laptop only. Every port is open to this computer and nobody else. Choose a database password in .env first, see .env.example.
 services:
   # ==========================================================================
   # Go API Server
@@ -11,7 +11,8 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       - PORT=8080
-      - DATABASE_URL=postgres://tierraai:tierraai@postgres:5432/tierraai?sslmode=disable
+      - DATABASE_URL=postgres://tierraai@postgres:5432/tierraai?sslmode=disable
+      - PGPASSWORD=${POSTGRES_PASSWORD:?Copy .env.example to .env and choose one}
       - GEE_SERVICE_URL=http://gee:8001
       - GRID_PATH=/app/data/grid.bin
       - SEARCH_METADATA_PATH=/app/data/search_metadata.bin
@@ -54,7 +55,7 @@ services:
       - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_USER: tierraai
-      POSTGRES_PASSWORD: tierraai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and choose one}
       POSTGRES_DB: tierraai
     volumes:
       - postgres_data:/var/lib/postgresql/data
