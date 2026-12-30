@@ -2,7 +2,7 @@
 FROM --platform=$BUILDPLATFORM node:22-slim AS page
 WORKDIR /page
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
+RUN npm ci --ignore-scripts
 COPY frontend/ ./
 RUN npm run build && mv dist/new.html dist/index.html
 
@@ -10,7 +10,8 @@ FROM python:3.11-slim
 RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY change/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+# Every library must match the hash we locked. The installers are not needed after this, so they leave
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt && pip uninstall -y -q setuptools wheel pip
 COPY change/*.py change/
 COPY change/data/step.json change/data/countries.json change/data/looks.json change/data/
 COPY change/data/geonames/ change/data/geonames/
