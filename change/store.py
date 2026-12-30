@@ -35,9 +35,10 @@ def keep(name, text):
 def save(name, doc):
     with lock:
         text = json.dumps(doc, ensure_ascii=False)
-        with open(f"{SAVED}/{name}.json.part", "w") as f:
+        part = "" if DISK else ".part"  # a bucket shows the new file only once it is complete, a laptop needs this step
+        with open(f"{SAVED}/{name}.json{part}", "w") as f:
             f.write(text)
-        os.replace(f"{SAVED}/{name}.json.part", f"{SAVED}/{name}.json")
+        os.replace(f"{SAVED}/{name}.json{part}", f"{SAVED}/{name}.json")
         keep(name, text)
 
 

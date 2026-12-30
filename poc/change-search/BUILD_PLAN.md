@@ -124,7 +124,7 @@ A quick search found two close tools. Earth Index finds places that look like an
 | Years | One table, 2018 to 2025. Later start years, such as "since 2021", are an approximate filter on the results. | 2025 is the newest AlphaEarth year. Each pair of years needs its own table, and a table for every start year would cost about $17.50 a month. |
 | Square size | 320 m | It matched 80 m once look-alikes were removed, with 16 times less data. |
 | What is stored | Every land square, plus a small copy with the 10% that changed most | The full table serves any search with a place in it, and reads only those countries. The small copy serves "anywhere in the world" searches, which would cost about $0.63 per round on the full table. |
-| Where it runs | The page stays on the current server. New searches run in a Python service on Cloud Run, with Firestore for progress and accounts. Finished searches are saved as plain files in Cloud Storage. | Costs close to nothing when idle and needs no key file on the server. The page reads saved searches straight from the files, so nobody waits for a service to start just to look around. |
+| Where it runs | The page stays on the current server. New searches run in a Python service on Cloud Run, with one Cloud Storage bucket as its disk for searches, pictures and accounts. Firestore is not needed while there is one copy of the service. | Costs close to nothing when idle and needs no key file on the server. The page reads saved searches straight from the files, so nobody waits for a service to start just to look around. |
 | Models | Gemini for the agent, Gemini 3.8 Flash for the checks | Flash passed the checking test. Flash-Lite did not. The comparison is above. |
 | Accounts | One new search without an account, then sign in with Google. Saved searches are open to everyone. | New searches cost money. Reading saved ones does not, and they are what people will share. |
 | Current app | Replaced by the new design. "Looks like" search stays and moves to BigQuery. Heatmaps and Create are removed. | Pablo found the heatmap awkward to move around, above all on a phone. Without it, nothing needs the 3 GB of data in memory. |
@@ -573,11 +573,21 @@ Most countries cost a few cents or less for the BigQuery part. Stopping early cu
 
 New searches cost money, so limits come before launch:
 
-- A daily spending limit kept by the service in Firestore. $5 a day, which is about 5 to 8 new searches at January prices and at most about $150 a month. When it is reached, saved searches still work and the page says so.
+- A daily spending limit kept by the service. $5 a day, which is about 5 to 8 new searches at January prices and at most about $150 a month. When it is reached, saved searches still work and the page says so.
 - One running search at a time per person, on top of the account limits above.
 - A maximum number of bytes on every query, and a maximum number of Gemini calls per search.
 - BigQuery's own daily limit for the project, set to 1 TiB, or about $6. It works even if our code has a bug. Google calls it approximate, so keep the other limits too.
 - A Google Cloud budget alert. It sends an email but does not stop spending, so it is only a backup.
+
+### Going online
+
+**Ready on December 29, 2026, not run yet:** `change/deploy.sh` makes everything and sends the app. `change/Dockerfile` is the package: it was built and tested on a laptop, with one real "looks like" search, using 394 MB of memory.
+
+- Cloud Tasks starts each search as a request to `/run/ID`, because Cloud Run stops work that is not part of a request. It calls again if the service goes down. Only the queue's own account may use that address.
+- At most one copy runs. The limits, the locks and what is kept in memory count on that.
+- The hidden address serves the page too. The new page moves to similar.earth later.
+- Check on the hidden address: a full change search, its memory, and a new version going online while a search runs. None of these can be tried on a laptop.
+- Cloud Run keeps request logs with network addresses for 30 days unless told otherwise. Turn that off or correct the privacy page.
 
 Launch steps, each needing Pablo's go-ahead: deploy the service, load the starter searches, put the new design at a hidden address, test it live, then replace the current page with it.
 
