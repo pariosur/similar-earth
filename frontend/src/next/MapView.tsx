@@ -2,6 +2,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import maplibregl from 'maplibre-gl'
 import { useEffect, useRef } from 'react'
 import { go } from './api'
+import { t } from './say'
 
 export interface Dot {
   lat: number
@@ -49,7 +50,7 @@ export default function MapView({ dots = [], center, onCenter }: { dots?: Dot[];
       m = new maplibregl.Map({ container: box.current!, style: STYLE, center: [10, 20], zoom: 1.5, attributionControl: { compact: true } })
     } catch {
       // the map needs WebGL. Without this the error would take the whole page down, pictures included
-      box.current!.textContent = 'This browser cannot show the map, because its 3D graphics (WebGL) are off.'
+      box.current!.textContent = t`This browser cannot show the map, because its 3D graphics (WebGL) are off.`
       box.current!.style.padding = '16px'
       return
     }

@@ -345,6 +345,12 @@ def run(name: str, request: Request):
     return dict(ok=True)
 
 
+# After a pin on the map there is no question of theirs to take the language from. One line for each language in frontend/src/next/locales
+FOUND = dict(en=("This looks like {}. Where should we look for more?", "{} in {}", "{} worldwide"),
+             es=("Esto parece {}. ¿Dónde buscamos más?", "{} en {}", "{} en todo el mundo"),
+             pt=("Isto parece {}. Onde vamos procurar mais?", "{} em {}", "{} no mundo todo"))
+
+
 class Ask(BaseModel):
     question: str = Field("", max_length=500)
     lat: float | None = Field(None, ge=-90, le=90)
@@ -359,6 +365,7 @@ class Ask(BaseModel):
     leave_out: list[str] = Field([], max_length=5)  # except these, such as "e0"
     session: str = Field("", max_length=32)  # made by the page for each visit, so what somebody asks one after the other stays together
     since: int = Field(agent.BEFORE, ge=agent.BEFORE, le=agent.AFTER)
+    language: str = Field("en", max_length=2)  # of the page. See FOUND
 
 
 class Flag(BaseModel):
@@ -547,13 +554,14 @@ def ask(q, who=None):
         return begin_search(dict(d["spec"], since=q.since), who=who)
     question, point = q.question.strip(), q.lat is not None and q.lon is not None
     if point and q.changed:
-        new = agent.whats_new(q.lat, q.lon)
+        language = q.language if q.language in FOUND else "en"
+        new = agent.whats_new(q.lat, q.lon, language)
         settle()
         if not new:
             return dict(status="refuse", message="We see no clear change here between 2018 and 2025. Try a spot where something new appeared.", options=[])
         country = names.near(new["lat"], new["lon"])["country"]
-        return dict(status="ask", message=f"This looks like {new['what']}. Where should we look for more?",
-                    options=[f"{new['title']} in {country}", f"{new['title']} worldwide"], lat=new["lat"], lon=new["lon"])
+        message, here, anywhere = FOUND[language]
+        return dict(status="ask", message=message.format(new["what"]), options=[here.format(new["title"], country), anywhere.format(new["title"])], lat=new["lat"], lon=new["lon"])
     if point and not question:
         near = names.near(q.lat, q.lon)["name"]
         return looks(dict(name=near, lat=q.lat, lon=q.lon), f"Places like the land {near[0].lower() + near[1:]}" if near.startswith("Near ") else f"Places like {near}", who=who)
