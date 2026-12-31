@@ -3,13 +3,13 @@
 @theme {
   --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-logo: 'Newsreader', Georgia, serif;
-  --color-night: #12121a; /* always dark: text on gold, labels on pictures */
-  --color-gold: #e3b448;
+  --color-night: #12121a; /* always dark: text on sand and gold, labels on pictures */
+  --color-gold: #e3b448; /* the numbers of places. Sand gets lost on pictures of bare soil */
+  --color-sand: #d9c4a0; /* buttons */
   --color-ink: var(--ink); /* the page */
   --color-fg: var(--fg); /* the text */
   --color-card: var(--card);
-  --color-accent: var(--accent); /* gold text, darker on white so it can be read */
-  --color-sand: var(--sand); /* the end of our name in the logo */
+  --color-accent: var(--accent); /* sand text and lines, darker on white so they can be seen */
   --color-soft: var(--soft);
   --color-line: var(--line);
 }
@@ -21,8 +21,7 @@
     --ink: #ffffff;
     --fg: #12121a;
     --card: #f1f1f4;
-    --accent: #7d5a00;
-    --sand: #86693a;
+    --accent: #86693a;
     --soft: rgba(18, 18, 26, 0.74);
     --line: rgba(18, 18, 26, 0.24);
   }
@@ -32,8 +31,7 @@
     --ink: #12121a;
     --fg: #ffffff;
     --card: #1a1a25;
-    --accent: #e3b448;
-    --sand: #d9c4a0;
+    --accent: #d9c4a0;
     --soft: rgba(255, 255, 255, 0.76);
     --line: rgba(255, 255, 255, 0.22);
   }
@@ -44,8 +42,7 @@
       --ink: #12121a;
       --fg: #ffffff;
       --card: #1a1a25;
-      --accent: #e3b448;
-      --sand: #d9c4a0;
+      --accent: #d9c4a0;
       --soft: rgba(255, 255, 255, 0.76);
       --line: rgba(255, 255, 255, 0.22);
     }
@@ -58,7 +55,7 @@
 @layer components {
   .btn { @apply flex items-center justify-center gap-2 h-12 px-4 rounded-[14px] border border-line text-[15px] font-semibold; }
   .btn:disabled { @apply opacity-50; cursor: default; }
-  .btn-gold { @apply bg-gold text-night border-gold font-bold; }
+  .btn-main { @apply bg-sand text-night border-sand font-bold; }
   .tag { @apply text-[11px] font-bold tracking-[0.08em] uppercase text-accent; }
   .year { @apply absolute rounded-md bg-night/85 text-white px-1.5 text-[11px] font-bold; }
   .number { @apply flex items-center justify-center size-6 rounded-full bg-gold text-night text-xs font-bold; }
