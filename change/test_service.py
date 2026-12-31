@@ -260,6 +260,12 @@ assert (d["id"], d["title"][-10:], [p["old"] for p in d["places"]]) == ("gold-mi
 assert years == [(2021, len(V.load("gold-mine-pe")["examples"]))], "it reuses the examples of the same search"
 assert V.ask(V.Ask(of="gold-mine-pe", since=2019))["id"] == "gold-mine-pe" and len(years) == 1, "2019 needs no date check"
 assert next(x for x in V.saved() if x["id"] == d["id"])["places"] == 2
+for n, (title, lat) in enumerate([("Carrots", 6.0), ("carrots", 9.0), ("Farmland", 9.02), ("Hills", 20.0)]):
+    V.save(f"like-t{n}", dict(V.load(d["id"]), id=f"like-t{n}", mode="looks", title=title, examples=[dict(name="", lat=lat, lon=1.0, source="")], updated=n))
+assert [x["id"] for x in V.saved() if x["id"].startswith("like-t")] == ["like-t3", "like-t2", "like-t0"], "one tile for the same spot. The one it hides does not hide others"
+assert V.one("like-t1")["title"] == "carrots", "and it still opens"
+for n in range(4):
+    os.remove(f"{os.environ['CHANGE_SAVED']}/like-t{n}.json")
 real = V.S.bq
 V.S.bq = lambda sql: [["", "w900000000@2", "1", "1", "0.99", "0.99", "1.01", "1.01", None, "0"], ["", "w9@1", "1", "1", "0.99", "0.99", "1.01", "1.01", "2015", "0"]]
 assert [p["source"] for p in V.agent.in_table(dict(tags=[[dict(key="landuse", value="orchard")]], countries=["CO"]))] == ["https://www.openstreetmap.org/way/900000000"], "not the one dated 2015"
