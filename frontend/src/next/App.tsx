@@ -72,7 +72,7 @@ const Logo = () => (
     <svg aria-hidden="true" width="35.2" height="35.2" viewBox="0 0 64 64" fill="currentColor" className="flex-none">
       <path d={GLOBE} />
     </svg>
-    <span className="translate-y-[1.5px]">Similar Earth</span>
+    <span className="translate-y-[1.5px]">similar<span className="text-sand">.earth</span></span>
   </Link>
 )
 
