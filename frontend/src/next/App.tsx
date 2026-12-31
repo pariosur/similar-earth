@@ -241,6 +241,12 @@ function Answer({ error, reply, pick, start }: { error: string; reply: Reply | n
         </div>
       )}
       {reply.status === 'ask' && reply.options.length > 0 && !reply.lat && <p className="mt-3 text-[13px] text-soft">{t`Something else? Add it to your words above.`}</p>}
+      {reply.around && (
+        <Link to={`?${new URLSearchParams({ q: new URLSearchParams(location.search).get('q') ?? '', looks: '1', pick: '1', go: reply.go!, at: reply.around.join() })}`} className="btn btn-main mt-4 md:w-fit md:px-6">
+          <Icon name="pin" />
+          {t`I know a field, show it on the map`}
+        </Link>
+      )}
     </div>
   )
 }
@@ -460,16 +466,18 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
           {busy && (
             <p className="mt-4 flex items-center gap-2.5 text-[15px] text-soft">
               <span className="size-3 flex-none animate-pulse rounded-full bg-accent" />
-              {t`Working out what you mean. This usually takes 5 to 10 seconds.`}
+              {t`Reading your question. This takes a few seconds.`}
             </p>
           )}
           <Answer error={error} reply={reply} pick={pickAnswer} start={(id, spot) => send({ go: id, spot })} />
           {finding && <Finding key={finding} id={finding} />}
         </div>
-          <Link to={looks ? '?pick=1&looks=1' : '?pick=1'} className="btn mt-3 hover:bg-fg/10 md:mx-auto md:mt-4 md:w-fit md:px-6">
-            <Icon name="pin" />
-            {t`Or pick a place on the map`}
-          </Link>
+          {!reply?.around && (
+            <Link to={looks ? '?pick=1&looks=1' : '?pick=1'} className="btn mt-3 hover:bg-fg/10 md:mx-auto md:mt-4 md:w-fit md:px-6">
+              <Icon name="pin" />
+              {t`Or pick a place on the map`}
+            </Link>
+          )}
         </div>
         {group(t`Try one of these`, home)}
         {all && group(t`More searches`, other)}
@@ -960,10 +968,14 @@ function Found({ id, place, map }: { id: string; place: string | null; map: bool
   return <Results d={d} set={set} map={map} p={[...d.places, ...known(d)].find((x) => x.place === place)} />
 }
 
-function PickPlace({ looks }: { looks: boolean }) {
+/** field: they asked for a crop, and show us a field of it. */
+function PickPlace({ looks, field, from, q }: { looks: boolean; field: string | null; from: string | null; q: string | null }) {
   const [spot, setSpot] = useState<{ lat: number; lon: number } | null>(null)
   const [name, setName] = useState('')
-  const [center, setCenter] = useState<{ lat: number; lon: number }>()
+  const [center, setCenter] = useState(() => {
+    const [lat, lon] = (from ?? '').split(',').map(parseFloat)
+    return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : undefined
+  })
   const [none, setNone] = useState(false)
   const { busy, error, reply, send } = useAsk()
   useEffect(() => {
@@ -992,7 +1004,7 @@ function PickPlace({ looks }: { looks: boolean }) {
           <circle cx="22" cy="21" r="6.500" fill="#12121a" />
         </svg>
         <form onSubmit={search} className="absolute top-4 right-16 left-5 flex gap-2 md:left-8 md:w-[420px]">
-          <Link to={looks ? '?looks=1' : ''} aria-label={t`Back`} className="flex size-11 flex-none items-center justify-center rounded-full bg-ink/90">
+          <Link to={looks ? `?${new URLSearchParams({ ...(q && { q }), looks: '1' })}` : ''} aria-label={t`Back`} className="flex size-11 flex-none items-center justify-center rounded-full bg-ink/90">
             <Icon name="back" />
           </Link>
           <input name="town" aria-label={t`Search for a town`} placeholder={t`Search for a town`} onChange={() => setNone(false)} className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink/90 px-4 text-base placeholder:text-fg/65" />
@@ -1004,12 +1016,14 @@ function PickPlace({ looks }: { looks: boolean }) {
           <div className="font-bold">{none ? t`No town by that name` : (spot && name) || t`Move the map to start`}</div>
           {spot && <div className="text-xs text-soft">{point(spot)}</div>}
         </div>
-        <p className="text-[13px] text-soft">{t`Move the map until the pin sits on your example, and zoom in close. Changes are from 2018 to 2025.`}</p>
+        <p className="text-[13px] text-soft">{field ? t`Move the map until the pin sits on a field you know, and zoom in close. We will look for land like it in the area you asked for.` : t`Move the map until the pin sits on your example, and zoom in close. Changes are from 2018 to 2025.`}</p>
         <div className={`flex gap-3 ${looks ? 'flex-col-reverse' : 'flex-col'}`}>
-          <button className={looks ? 'btn' : 'btn btn-main'} disabled={!spot || busy} onClick={() => spot && send({ ...spot, changed: true })}>
-            {t`Find the same change elsewhere`}
-          </button>
-          <button className={looks ? 'btn btn-main' : 'btn'} disabled={!spot || busy} onClick={() => spot && send(spot)}>
+          {!field && (
+            <button className={looks ? 'btn' : 'btn btn-main'} disabled={!spot || busy} onClick={() => spot && send({ ...spot, changed: true })}>
+              {t`Find the same change elsewhere`}
+            </button>
+          )}
+          <button className={looks ? 'btn btn-main' : 'btn'} disabled={!spot || busy} onClick={() => spot && send(field ? { ...spot, go: field } : spot)}>
             {t`Find similar places`}
           </button>
         </div>
@@ -1311,6 +1325,6 @@ export function App() {
   if (wish) return <Allow key={wish} id={wish} />
   if (a.has('connect')) return <Connect />
   if (a.has('privacy')) return <Privacy />
-  if (a.has('pick')) return <PickPlace looks={a.has('looks')} />
+  if (a.has('pick')) return <PickPlace looks={a.has('looks')} field={a.get('go')} from={a.get('at')} q={a.get('q')} />
   return <Ask key={history.state?.at} start={a.get('q') ?? ''} looks={a.has('looks')} />
 }

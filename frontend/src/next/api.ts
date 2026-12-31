@@ -58,6 +58,8 @@ export interface Reply {
   options: string[]
   /** For "looks like": the places it is fetching pictures of, before spots() says which ones to choose from. */
   trying?: string[]
+  /** For a crop we have no fields of: where the map opens, so they can show one they know. */
+  around?: [number, number]
   lat?: number
   lon?: number
 }

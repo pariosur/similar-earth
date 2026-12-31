@@ -206,8 +206,8 @@ LOOKS_TABLE = os.environ.get("CHANGE_LOOKS", "looks_water")  # see fill_looks.py
 LOOKS = json.load(open(HERE + "/data/looks.json")) if os.path.exists(HERE + "/data/looks.json") else None
 
 
-def looks(lat, lon, countries=(), without=(), climate="any", min_c=None, max_c=None, n=10, leave_out=(), by_min=0, by_max=None):
-    """Places whose 2025 numbers are most like the ones at this point. Same scoring and spacing as the app's Go code."""
+def looks(lat, lon, countries=(), without=(), climate="any", min_c=None, max_c=None, n=10, leave_out=(), by_min=0, by_max=None, box=()):
+    """box: only inside it, and closer together, because it may be small. Places whose 2025 numbers are most like the ones at this point. Same scoring and spacing as the app's Go code."""
     g = LOOKS
     row, col = int((g["north"] - lat) / g["dlat"]), int((lon - g["west"]) / g["dlon"])
     # The open sea has no squares, so a point just off a coast needs the nearest one, up to 6 km away
@@ -225,6 +225,9 @@ def looks(lat, lon, countries=(), without=(), climate="any", min_c=None, max_c=N
         tests.append(f"country in ({','.join(num[c] for c in countries if c in num) or 0})")
     if [c for c in without if c in num]:
         tests.append(f"country not in ({','.join(num[c] for c in without if c in num)})")
+    if box:  # west, south, east, north
+        r0, r1, c0, c1 = (int(x) for x in ((g["north"] - box[3]) / g["dlat"], (g["north"] - box[1]) / g["dlat"], (box[0] - g["west"]) / g["dlon"], (box[2] - g["west"]) / g["dlon"]))
+        tests.append(f"id between {r0 * g['width']} and {(r1 + 1) * g['width']} and mod(id, {g['width']}) between {c0} and {c1}")
     if leave_out:  # country numbers, for comparing with the app
         tests.append(f"country not in ({','.join(map(str, leave_out))})")
     if climate != "any" and temp is not None:
@@ -237,7 +240,7 @@ def looks(lat, lon, countries=(), without=(), climate="any", min_c=None, max_c=N
     if max_c is not None:
         tests.append(f"temp <= {float(max_c) * 100}")
     r = bq(f"select id, {dot} - {128 * int(ref.sum())} as score, temp from change.{LOOKS_TABLE} where {' and '.join(tests)} order by score desc, id limit 10000")
-    gap, out = max(int(50 / (g["dlon"] * 111)), 2), []
+    gap, out = max(int((8 if box else 50) / (g["dlon"] * 111)), 2), []
     for i, s, t in r:
         a, b = divmod(int(i), g["width"])
         if all(abs(a - o["row"]) + abs(b - o["col"]) >= gap for o in out):

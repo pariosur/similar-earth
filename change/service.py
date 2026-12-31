@@ -229,6 +229,9 @@ def work(name):
         settle()
 
 
+MIXED = "Different crops can look the same from above, so some of these may grow something else."
+
+
 def compare(name):
     """For "looks like": Gemini compares each place with the example. It says what they share, or leaves the place out if it is different."""
     d = load(name)
@@ -259,7 +262,7 @@ def compare(name):
     finally:
         with lock:
             d.update(status="done" if d["places"] else "failed" if d["pool"] else "none", step="Done", flags=load(name)["flags"], updated=time.time(),
-                     note="" if d["places"] else "We could not finish this one. Please try again later." if d["pool"] else "Nowhere fits all of that. Try fewer limits." if not looked else
+                     note=(MIXED if d.get("crop") else "") if d["places"] else "We could not finish this one. Please try again later." if d["pool"] else "Nowhere fits all of that. Try fewer limits." if not looked else
                      f"We compared the {looked} closest places in pictures, and none of them shows it. Narrow things, such as most waterfalls, are hard to find this way. Try the landscape around it.")
             save(name, d)
 
@@ -373,10 +376,10 @@ class Flag(BaseModel):
     place: str = Field(max_length=30)
 
 
-def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=None, by_min=None, by_max=None, who=None, titles=None):
+def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=None, by_min=None, by_max=None, who=None, titles=None, box=(), crop=False):
     """Saved like the others, so it has an address and the same question is free the next time."""
     by_min = 1 if by_min is None else by_min  # a tenth of a degree is not "warmer"
-    key = json.dumps([round(p["lat"], 3), round(p["lon"], 3), sorted(countries), sorted(without), climate, min_c, max_c, by_min, by_max])
+    key = json.dumps([round(p["lat"], 3), round(p["lon"], 3), sorted(countries), sorted(without), climate, min_c, max_c, by_min, by_max] + [list(box), crop] * bool(box or crop))
     name = "like-" + (re.sub(r"[^a-z0-9]+", "-", p["name"].lower()).strip("-")[:40] + "-" + hashlib.md5(key.encode()).hexdigest()[:8]).strip("-")
     ready = lambda: (d := load(name)) and (d["status"] in ("done", "none") or running(d))  # noqa: E731
 
@@ -384,20 +387,20 @@ def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=N
         need_room(LOOK, who)
         if who and (said := people.stop(who)):
             go = "like-" + hashlib.md5(name.encode()).hexdigest()[:16]  # so it can start as soon as they are signed in
-            save(f"_draft-{go}", dict(mode="looks", seen=True, spots=[p], title=title, titles=titles or {}, countries=list(countries), without=list(without), climate=climate, min_c=min_c, max_c=max_c, by_min=by_min, by_max=by_max))
+            save(f"_draft-{go}", dict(mode="looks", seen=True, spots=[p], title=title, titles=titles or {}, countries=list(countries), without=list(without), climate=climate, min_c=min_c, max_c=max_c, by_min=by_min, by_max=by_max, box=list(box), crop=crop))
             return dict(said, go=go)
     with lock:
         if ready():
             return public(load(name))
         if said := no():
             return said
-    r = S.looks(p["lat"], p["lon"], countries, without, climate, min_c, max_c, n=2 * POOL, by_min=by_min, by_max=by_max)
+    r = S.looks(p["lat"], p["lon"], countries, without, climate, min_c, max_c, n=2 * POOL, by_min=by_min, by_max=by_max, **(dict(box=box) if box else {}))
     settle()
     if r is None:
         return dict(status="ask", message="That point is in open water. Which place on land did you mean?", options=[])
     home = names.near(p["lat"], p["lon"])
     pool = [dict(place=f"{c['row']}-{c['col']}", lat=c["lat"], lon=c["lon"], change="", warmer=c["warmer"]) for c in r]
-    if home["region"]:  # more of Tuscany is not an answer to "like Tuscany"
+    if home["region"] and not crop:  # more of Tuscany is not an answer to "like Tuscany"
         pool = [c for c in pool if (n := names.near(c["lat"], c["lon"]))["region"] != home["region"] or n["country"] != home["country"]]
     with lock:
         if ready():  # asked twice at the same moment
@@ -406,7 +409,7 @@ def looks(p, title, countries=(), without=(), climate="any", min_c=None, max_c=N
             return said
         save(name, dict(id=name, mode="looks", status="running", step="Comparing pictures", title=title, titles=titles or {}, what="", countries=list(countries),
                         since=agent.BEFORE, note="", examples=[dict(name=p["name"], lat=p["lat"], lon=p["lon"], source="")], places=[],
-                        pool=pool[:POOL], want=FIRST, flags={}, updated=time.time()))
+                        pool=pool[:POOL], want=FIRST, flags={}, crop=crop, updated=time.time()))
         if who:
             people.remember(who, name, new=True)
     start(name)
@@ -535,6 +538,13 @@ def answer(q, who):
     return out
 
 
+def pinned(q):
+    """The place under a pin, a title for places like it, and that title in the other languages."""
+    near = names.near(q.lat, q.lon)["name"]
+    return (dict(name=near, lat=q.lat, lon=q.lon), f"Places like the land {near[0].lower() + near[1:]}" if near.startswith("Near ") else f"Places like {near}",
+            {} if near.startswith("Near ") else {k: x[4].format(near) for k, x in FOUND.items() if k != "en"})  # the page has "Near" itself
+
+
 def ask(q, who=None):
     if spend(0) >= DAY_LIMIT * .5:
         need_room(.01, who)  # reading a question costs about a cent
@@ -547,7 +557,10 @@ def ask(q, who=None):
         if spec.get("mode") == "looks":
             if not spec["spots"]:
                 raise HTTPException(404, "Please type your search again.")
-            return looks(spec["spots"][min(q.spot, len(spec["spots"]) - 1)], *(spec[k] for k in ("title", "countries", "without", "climate", "min_c", "max_c", "by_min", "by_max")), who, spec.get("titles"))
+            if spec.get("crop") and q.lat is not None and q.lon is not None:  # a field they know, instead of the towns we named
+                p, title, titles = pinned(q)
+                return looks(p, title, spec["countries"], who=who, titles=titles, box=spec["box"], crop=True)
+            return looks(spec["spots"][min(q.spot, len(spec["spots"]) - 1)], *(spec[k] for k in ("title", "countries", "without", "climate", "min_c", "max_c", "by_min", "by_max")), who, spec.get("titles"), spec.get("box") or (), spec.get("crop", False))
         return begin_search(spec, who=who)
     if q.of:
         d = find(q.of)
@@ -565,9 +578,8 @@ def ask(q, who=None):
         message, here, anywhere, *_ = FOUND[language]
         return dict(status="ask", message=message.format(new["what"]), options=[here.format(new["title"], country), anywhere.format(new["title"])], lat=new["lat"], lon=new["lon"])
     if point and not question:
-        near = names.near(q.lat, q.lon)["name"]
-        return looks(dict(name=near, lat=q.lat, lon=q.lon), f"Places like the land {near[0].lower() + near[1:]}" if near.startswith("Near ") else f"Places like {near}", who=who,
-                     titles={} if near.startswith("Near ") else {k: x[4].format(near) for k, x in FOUND.items() if k != "en"})  # the page has "Near" itself
+        p, title, titles = pinned(q)
+        return looks(p, title, who=who, titles=titles)
     if len(question) < 3:
         raise HTTPException(422, "Please describe a place or a change.")
     try:
@@ -588,7 +600,19 @@ def ask(q, who=None):
         if how != "any" and all(spec[k] is None for k in ("by_min", "by_max", "min_c", "max_c")):
             return dict(status="ask", mode="looks", message=f"How much {how}?",
                         options=[f"1 to 3 °C {how}", f"3 to 6 °C {how}", f"More than 6 °C {how}"])
-        go = "like-" + hashlib.md5(json.dumps([spec[k] for k in ("title", "spots", "countries", "without", "climate", "min_c", "max_c", "by_min", "by_max")]).encode()).hexdigest()[:16]
+        draft_name = lambda: "like-" + hashlib.md5(json.dumps([spec[k] for k in ("title", "spots", "countries", "without", "climate", "min_c", "max_c", "by_min", "by_max")]).encode()).hexdigest()[:16]  # noqa: E731
+        go = draft_name()
+        if spec.get("crop") and spec.get("towns") and spec["countries"]:  # real fields if the map has them, and otherwise the towns that grow it
+            if real := agent.fields(spec):
+                spec["spots"] = [dict(p, name=p["name"] or names.near(p["lat"], p["lon"])["name"]) for p in real]
+            else:
+                known = "_towns-" + hashlib.md5(json.dumps([spec["title"].lower(), sorted(spec["countries"])]).encode()).hexdigest()[:16]
+                if not load(known) and (towns := agent.growers(spec["title"])):
+                    save(known, dict(title=spec["title"], towns=towns))
+                settle()
+                save(f"_draft-{go}", spec)  # for a pin on a field they know
+                return dict(status="ask", mode="looks", go=go, around=[spec["place"]["lat"], spec["place"]["lon"]], message=spec["towns_message"], options=(load(known) or spec)["towns"][:4])
+            go = draft_name()
         save(f"_draft-{go}", spec)
         return dict(status="choose", mode="looks", go=go, title=spec.get("said_title") or spec["title"], message="", options=[], trying=[p["name"] for p in spec["spots"]])
     if point:  # the place they picked is one of the examples, and it is checked like the others
