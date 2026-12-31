@@ -693,8 +693,20 @@ def allowed(id: str, a: Answer, request: Request):
 
 @app.get("/changes")
 def saved():
-    done = sorted((d for d in everything() if d["status"] == "done"), key=lambda d: -d["updated"])
-    return [tile(d) for d in done if fresh(d) and (d["id"] in HOME or d["id"] not in featured.TITLES and not d["id"].startswith("map-"))]
+    """One of each kind, the newest. The others still open from their own address."""
+    done = sorted((d for d in everything() if d["status"] == "done"), key=lambda d: (d["id"] not in HOME, -d["updated"]))
+    out, titles, spots = [], set(), []
+    for d in done:
+        if not fresh(d) or d["id"] not in HOME and (d["id"] in featured.TITLES or d["id"].startswith("map-")):
+            continue
+        if d["id"] not in HOME:
+            spot = [(e["lon"], e["lat"]) for e in d["examples"][:1] if d.get("mode") == "looks"]
+            if d["title"].lower() in titles or any(agent.km(a, b) < 10 for a in spot for b in spots):
+                continue
+            spots += spot
+        titles.add(d["title"].lower())
+        out.append(d)
+    return [tile(d) for d in sorted(out, key=lambda d: -d["updated"])]
 
 
 @app.get("/changes/{name}")

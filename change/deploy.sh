@@ -1,7 +1,7 @@
 #!/bin/bash
 # Puts the change search on Cloud Run. Run it from the repo root. Safe to run again: it only makes what is missing, then sends the new version.
-#   change/deploy.sh          everything
-#   change/deploy.sh data     only the saved searches and their pictures
+#   change/deploy.sh          the app
+#   change/deploy.sh data     the saved searches on this computer and their pictures, tests included, so look at them first
 # The email alerts and the caps on what Google can charge are in change/limits.py
 set -euo pipefail
 P=tierra-ai R=us-central1 NAME=similar-earth-search BUCKET=gs://tierra-ai-similar-earth
@@ -45,7 +45,6 @@ gcloud storage buckets add-iam-policy-binding $BUCKET --member=serviceAccount:$R
 gcloud tasks queues add-iam-policy-binding searches --location=$R --member=serviceAccount:$ROBOT --role=roles/cloudtasks.enqueuer >/dev/null
 gcloud iam service-accounts add-iam-policy-binding $ROBOT --member=serviceAccount:$ROBOT --role=roles/iam.serviceAccountUser >/dev/null
 
-data
 gcloud auth configure-docker $R-docker.pkg.dev --quiet
 docker build --platform linux/amd64 -f change/Dockerfile -t $IMAGE .
 docker push $IMAGE
