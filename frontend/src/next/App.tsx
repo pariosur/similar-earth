@@ -72,7 +72,7 @@ const Logo = () => (
     <svg aria-hidden="true" width="35.2" height="35.2" viewBox="0 0 64 64" fill="currentColor" className="flex-none">
       <path d={GLOBE} />
     </svg>
-    <span className="translate-y-[1.5px]">similar<span className="text-sand">.earth</span></span>
+    <span className="translate-y-[1.5px]">similar<span className="text-accent">.earth</span></span>
   </Link>
 )
 
@@ -122,7 +122,7 @@ const Credits = () => (
     <a className="underline" href="https://www.openstreetmap.org/copyright">{t`OpenStreetMap contributors`}</a>. {t`Place names: GeoNames. Temperatures: Copernicus Climate Change Service, averages for 1991 to 2020.`}{' '}
     <Link to="?connect=1" className="underline">MCP</Link> · <Link to="?privacy=1" className="underline">{t`Privacy`}</Link>
     </p>
-    <label className="-my-2.5 flex h-11 w-fit flex-none items-center gap-1.5 rounded-lg focus-within:outline-2 focus-within:outline-gold">
+    <label className="-my-2.5 flex h-11 w-fit flex-none items-center gap-1.5 rounded-lg focus-within:outline-2 focus-within:outline-accent">
       <Icon name="globe" />
       <select aria-label={t`Language`} value={LANG} onChange={(e) => speak(e.target.value)} className="h-11 cursor-pointer bg-transparent text-base text-fg outline-none md:text-[13px]">
         {LANGUAGES.map((x) => <option key={x} value={x} lang={x} className="bg-card">{called(x)}</option>)}
@@ -196,7 +196,7 @@ function Answer({ error, reply, pick, start }: { error: string; reply: Reply | n
         <p className="text-[13px] font-bold tracking-wide text-accent uppercase">{t`Is this right?`}</p>
         <p className="mt-1 text-lg font-bold">{reply.title}</p>
         <p className="mt-1 text-[15px] text-soft">{t`We will look for: ${reply.message}`}</p>
-        <button className="btn btn-gold mt-4 w-full md:w-auto md:px-8" onClick={() => start(reply.go!)}>
+        <button className="btn btn-main mt-4 w-full md:w-auto md:px-8" onClick={() => start(reply.go!)}>
           {t`Yes, find examples of it`}
         </button>
         {reply.options.length > 0 && (
@@ -267,7 +267,7 @@ function Choose({ reply, start }: { reply: Reply; start: (go: string, spot?: num
         <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
           {names.map((name, i) => (
             <button key={i} className="group flex flex-col text-left" onClick={() => start(reply.go!, i)}>
-              <Picture src={spotPicture(reply.go!, i)} alt="" className="w-full rounded-xl group-hover:outline-3 group-hover:outline-offset-2 group-hover:outline-gold" />
+              <Picture src={spotPicture(reply.go!, i)} alt="" className="w-full rounded-xl group-hover:outline-3 group-hover:outline-offset-2 group-hover:outline-accent" />
               <span className="mt-1.5 text-sm leading-snug font-semibold group-hover:underline">{name}</span>
             </button>
           ))}
@@ -311,7 +311,7 @@ function Examples({ d }: { d: Search }) {
           )
         })}
       </div>
-      <button className="btn btn-gold mt-3 w-full md:w-auto md:px-8" disabled={busy || !left} onClick={start}>
+      <button className="btn btn-main mt-3 w-full md:w-auto md:px-8" disabled={busy || !left} onClick={start}>
         {!left ? t`Keep at least one` : left === 1 ? t`Yes, search with this one. About a minute` : t`Yes, search with these ${left}. About a minute`}
       </button>
       <p className="mt-3 text-[13px] text-soft">
@@ -335,7 +335,7 @@ function Finding({ id }: { id: string }) {
     <div className="mt-4 rounded-[14px] bg-card p-4 md:p-5">
       <p className="text-lg font-bold">{d?.title ?? t`Starting`}</p>
       <p className="mt-1 flex items-center gap-2.5 text-[15px] text-soft">
-        <span className="size-3 flex-none animate-pulse rounded-full bg-gold" />
+        <span className="size-3 flex-none animate-pulse rounded-full bg-accent" />
         {error || (d && d.step !== 'Starting' ? say(d.step) : t`Looking for known places where this happened`)}
       </p>
       <p className="mt-2 text-[13px] text-soft">{t`This takes about a minute. Then you say which ones are right, and the search starts.`}</p>
@@ -428,7 +428,7 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
           <h1 className="text-[30px] leading-[1.2] font-bold tracking-tight text-balance md:text-[46px] md:leading-[1.12]">{t`Find anywhere on Earth that`}</h1>
           <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-[18px] bg-card p-1.5 md:mx-auto md:mt-5 md:max-w-[640px]" role="group" aria-label={t`What to find`}>
             {WAYS.map((w, i) => (
-              <button key={w.text} aria-pressed={looks === !!i} onClick={() => pick(!!i)} className={`h-14 rounded-[13px] px-1 text-[17px] font-bold tracking-tight md:h-[68px] md:text-[28px] ${looks === !!i ? 'bg-gold text-night' : 'hover:bg-fg/10'}`}>
+              <button key={w.text} aria-pressed={looks === !!i} onClick={() => pick(!!i)} className={`h-14 rounded-[13px] px-1 text-[17px] font-bold tracking-tight md:h-[68px] md:text-[28px] ${looks === !!i ? 'bg-sand text-night' : 'hover:bg-fg/10'}`}>
                 {w.text}
               </button>
             ))}
@@ -436,7 +436,7 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
           <p className="mt-4 mb-4 text-[15px] text-soft md:mb-6 md:text-[17px]" aria-live="polite">
             {way.hint} <span lang={TONGUE ? navigator.language : LANG}>{TONGUE ?? t`Ask in any language.`}</span>
           </p>
-        <form onSubmit={submit} className="flex h-14 items-center gap-2 rounded-full border border-line bg-card pr-1.5 pl-5 focus-within:border-gold md:h-16">
+        <form onSubmit={submit} className="flex h-14 items-center gap-2 rounded-full border border-line bg-card pr-1.5 pl-5 focus-within:border-accent md:h-16">
           <input
             aria-label={way.hint}
             placeholder={way.try}
@@ -445,14 +445,14 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
             maxLength={500}
             className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-fg/65 md:text-[17px]"
           />
-          <button aria-label={t`Search`} disabled={busy} className="flex size-11 flex-none items-center justify-center rounded-full bg-gold text-night disabled:animate-pulse md:size-[52px]">
+          <button aria-label={t`Search`} disabled={busy} className="flex size-11 flex-none items-center justify-center rounded-full bg-sand text-night disabled:animate-pulse md:size-[52px]">
             <Icon name="go" />
           </button>
         </form>
         <div aria-live="polite" className="text-left">
           {busy && (
             <p className="mt-4 flex items-center gap-2.5 text-[15px] text-soft">
-              <span className="size-3 flex-none animate-pulse rounded-full bg-gold" />
+              <span className="size-3 flex-none animate-pulse rounded-full bg-accent" />
               {t`Working out what you mean. This usually takes 5 to 10 seconds.`}
             </p>
           )}
@@ -548,7 +548,7 @@ function Working({ d }: { d: Search }) {
   const { seconds = 0, left = 0 } = d
   const row = (state: 'done' | 'now' | 'next', text: string) => (
     <li className={`flex items-center gap-2.5 ${state === 'next' ? 'text-fg/60' : ''}`} aria-current={state === 'now' ? 'step' : undefined}>
-      {state === 'done' ? <span className="text-accent"><Icon name="done" /></span> : <span className={`m-1 size-3 flex-none rounded-full ${state === 'now' ? 'animate-pulse bg-gold' : 'border border-fg/40'}`} />}
+      {state === 'done' ? <span className="text-accent"><Icon name="done" /></span> : <span className={`m-1 size-3 flex-none rounded-full ${state === 'now' ? 'animate-pulse bg-accent' : 'border border-fg/40'}`} />}
       {text}
     </li>
   )
@@ -560,7 +560,7 @@ function Working({ d }: { d: Search }) {
           <p className="text-soft">{seconds > 200 ? t`Taking longer than usual` : left > 90 ? t`About 2 minutes left` : left > 45 ? t`About 1 minute left` : t`Less than a minute left`}</p>
         </div>
         <div role="progressbar" aria-label={t`Search progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((100 * seconds) / (seconds + left || 1))} className="mt-2.5 h-2 overflow-hidden rounded-full bg-fg/10">
-          <div className="h-full rounded-full bg-gold transition-[width] duration-[2s] ease-linear" style={{ width: `${Math.max(3, (100 * seconds) / (seconds + left || 1))}%` }} />
+          <div className="h-full rounded-full bg-accent transition-[width] duration-[2s] ease-linear" style={{ width: `${Math.max(3, (100 * seconds) / (seconds + left || 1))}%` }} />
         </div>
       </div>
       <ol aria-live="polite" className="flex flex-col gap-2 text-[15px] font-semibold">
@@ -583,7 +583,7 @@ function YearSwitch({ line, set, from, year = LAST }: { line: Line; set: (l: Lin
   return (
     <div className="flex w-full gap-1 rounded-[14px] bg-card p-1 md:w-72" role="group" aria-label={t`Which year to show`}>
       {([[100, String(from)], [50, t`Both`], [0, String(year)]] as const).map(([x, text]) => (
-        <button key={x} aria-pressed={x === line.x} onClick={() => set({ x })} className={`h-11 flex-1 rounded-[10px] text-sm font-bold ${x === line.x ? 'bg-gold text-night' : 'hover:bg-fg/10'}`}>
+        <button key={x} aria-pressed={x === line.x} onClick={() => set({ x })} className={`h-11 flex-1 rounded-[10px] text-sm font-bold ${x === line.x ? 'bg-sand text-night' : 'hover:bg-fg/10'}`}>
           {text}
         </button>
       ))}
@@ -641,7 +641,7 @@ function Card({ d, p, n, line, to, open }: { d: Search; p: Place; n?: number; li
   }, [open])
   return (
     <div ref={box} className="scroll-my-5">
-    <Link to={to} aria-current={open} className={`flex flex-col rounded-xl ${open ? 'outline-3 outline-offset-4 outline-gold' : ''}`}>
+    <Link to={to} aria-current={open} className={`flex flex-col rounded-xl ${open ? 'outline-3 outline-offset-4 outline-accent' : ''}`}>
       <span className="relative">
         {d.mode === 'changed' ? <Compare d={d} p={p} line={line} /> : <Picture src={picture(d.id, p.place, LAST)} alt={p.name} className="rounded-xl" />}
         {n && <span className="number pointer-events-none absolute top-2 left-2">{n}</span>}
@@ -723,7 +723,7 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
           {countries.length > 1 && (
             <div className="flex gap-2 overflow-x-auto md:flex-wrap" role="group" aria-label={t`Show one country`}>
               {['', ...countries].map((c) => (
-                <button key={c} aria-pressed={c === country} onClick={() => setCountry(c)} className={`h-11 flex-none rounded-full border px-3.5 text-[13px] ${c === country ? 'border-gold bg-gold font-bold text-night' : 'border-line font-semibold'}`}>
+                <button key={c} aria-pressed={c === country} onClick={() => setCountry(c)} className={`h-11 flex-none rounded-full border px-3.5 text-[13px] ${c === country ? 'border-sand bg-sand font-bold text-night' : 'border-line font-semibold'}`}>
                   {c || t`All`}
                 </button>
               ))}
@@ -734,7 +734,7 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
         {d.status === 'running' && !looks && <Working d={d} />}
         {d.status === 'running' && looks && (
           <p aria-live="polite" className="flex items-center gap-2.5 text-[15px] font-semibold">
-            <span className="m-1 size-3 flex-none animate-pulse rounded-full bg-gold" />
+            <span className="m-1 size-3 flex-none animate-pulse rounded-full bg-accent" />
             {t`Looking for places like ${example?.name || thisOne}. This takes up to a minute.`}
           </p>
         )}
@@ -743,7 +743,7 @@ function Results({ d, set, map, p: open }: { d: Search; set: (d: Search) => void
           <section className="rounded-[14px] bg-card p-4">
             <h2 className="font-semibold">{d.status === 'failed' ? t`This search did not finish` : t`We found no places to show`}</h2>
             <p className="mt-1 mb-4 text-[15px] text-soft">{d.note || t`Try a bigger area, or describe the change in other words.`}</p>
-            <Link to={'?' + new URLSearchParams({ q: d.title, ...(looks && { looks: '1' }) })} className="btn btn-gold md:w-60">
+            <Link to={'?' + new URLSearchParams({ q: d.title, ...(looks && { looks: '1' }) })} className="btn btn-main md:w-60">
               {d.status === 'failed' ? t`Try again` : t`Change the search`}
             </Link>
           </section>
@@ -831,7 +831,7 @@ function MoreLikeThis({ p, changed }: { p: Place; changed: boolean }) {
   const { busy, error, reply, send } = useAsk()
   return (
     <>
-      <button className="btn btn-gold flex-[1.4]" disabled={busy} onClick={() => send({ lat: p.lat, lon: p.lon, changed })}>
+      <button className="btn btn-main flex-[1.4]" disabled={busy} onClick={() => send({ lat: p.lat, lon: p.lon, changed })}>
         {busy ? t`Looking...` : t`More like this`}
       </button>
       <div aria-live="polite" className="order-last w-full empty:hidden">
@@ -903,7 +903,7 @@ function Detail({ d, p, list, to }: { d: Search; p: Place; list: Place[]; to: (p
             <h3 className="text-[13px] font-semibold">{t`Compare ${first(d)} with`}</h3>
             <div className="mt-2 flex gap-1" role="group" aria-label={t`Year to compare with ${first(d)}`}>
               {YEARS.filter((y) => y > first(d)).map((y) => (
-                <button key={y} aria-pressed={y === year} aria-label={String(y)} onClick={() => setYear(y)} className={`h-11 flex-1 rounded-[10px] text-xs font-bold ${y === year ? 'bg-gold text-night' : 'hover:bg-fg/10'}`}>
+                <button key={y} aria-pressed={y === year} aria-label={String(y)} onClick={() => setYear(y)} className={`h-11 flex-1 rounded-[10px] text-xs font-bold ${y === year ? 'bg-sand text-night' : 'hover:bg-fg/10'}`}>
                   {`'${y % 100}`}
                 </button>
               ))}
@@ -999,10 +999,10 @@ function PickPlace({ looks }: { looks: boolean }) {
         </div>
         <p className="text-[13px] text-soft">{t`Move the map until the pin sits on your example, and zoom in close. Changes are from 2018 to 2025.`}</p>
         <div className={`flex gap-3 ${looks ? 'flex-col-reverse' : 'flex-col'}`}>
-          <button className={looks ? 'btn' : 'btn btn-gold'} disabled={!spot || busy} onClick={() => spot && send({ ...spot, changed: true })}>
+          <button className={looks ? 'btn' : 'btn btn-main'} disabled={!spot || busy} onClick={() => spot && send({ ...spot, changed: true })}>
             {t`Find places that changed like this`}
           </button>
-          <button className={looks ? 'btn btn-gold' : 'btn'} disabled={!spot || busy} onClick={() => spot && send(spot)}>
+          <button className={looks ? 'btn btn-main' : 'btn'} disabled={!spot || busy} onClick={() => spot && send(spot)}>
             {t`Find places that look like this`}
           </button>
         </div>
@@ -1135,7 +1135,7 @@ function Allow({ id }: { id: string }) {
           <>
             <p className="text-soft">{t`Signed in as ${me.email}. Next you go back to`} <b className="break-all text-fg">{app.to}</b>. {t`If you did not start this, press Cancel.`}</p>
             <div className="flex flex-wrap gap-3">
-              <button className="btn btn-gold px-8" disabled={busy} onClick={() => answer(true)}>{t`Allow`}</button>
+              <button className="btn btn-main px-8" disabled={busy} onClick={() => answer(true)}>{t`Allow`}</button>
               <button className="btn px-6" disabled={busy} onClick={() => answer(false)}>{t`Cancel`}</button>
             </div>
           </>
