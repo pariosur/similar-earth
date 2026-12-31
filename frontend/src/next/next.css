@@ -9,6 +9,7 @@
   --color-fg: var(--fg); /* the text */
   --color-card: var(--card);
   --color-accent: var(--accent); /* gold text, darker on white so it can be read */
+  --color-sand: var(--sand); /* the end of our name in the logo */
   --color-soft: var(--soft);
   --color-line: var(--line);
 }
@@ -21,6 +22,7 @@
     --fg: #12121a;
     --card: #f1f1f4;
     --accent: #7d5a00;
+    --sand: #86693a;
     --soft: rgba(18, 18, 26, 0.74);
     --line: rgba(18, 18, 26, 0.24);
   }
@@ -31,6 +33,7 @@
     --fg: #ffffff;
     --card: #1a1a25;
     --accent: #e3b448;
+    --sand: #d9c4a0;
     --soft: rgba(255, 255, 255, 0.76);
     --line: rgba(255, 255, 255, 0.22);
   }
@@ -42,6 +45,7 @@
       --fg: #ffffff;
       --card: #1a1a25;
       --accent: #e3b448;
+      --sand: #d9c4a0;
       --soft: rgba(255, 255, 255, 0.76);
       --line: rgba(255, 255, 255, 0.22);
     }
