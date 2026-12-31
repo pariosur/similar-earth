@@ -473,7 +473,7 @@ def begin_search(spec, sure=True, who=None):
         if not sure:
             save(f"_draft-{name}", spec)
             title, what = spec.get("said_title") or spec["title"], spec.get("said_what") or spec["what"]
-            return dict(status="confirm", go=name, title=title + (f" ({spec['since']}+)" if spec.get("said_title") else f" since {spec['since']}") * late, message=what[:1].upper() + what[1:], options=spec["narrower"][:3])
+            return dict(status="confirm", mode="changed", go=name, title=title + (f" ({spec['since']}+)" if spec.get("said_title") else f" since {spec['since']}") * late, message=what[:1].upper() + what[1:], options=spec["narrower"][:3])
         if who and (no := people.stop(who) or not room(who=who) and dict(status="signin", message="Sign in to run this one. The free searches of today are used up.", options=[])):
             save(f"_draft-{name}", spec)  # so it can start as soon as they are signed in
             return dict(no, go=name)
@@ -577,19 +577,20 @@ def ask(q, who=None):
         raise HTTPException(503, "This is taking too long right now. Please try again.")
     spend(spec["cost"])
     if spec["decision"] != "search":
-        return dict(status=spec["decision"], message=spec["message"], options=spec["options"])
+        side = dict(mode=spec["mode"]) if spec["decision"] == "ask" else {}  # so the page can turn to the side they meant
+        return dict(status=spec["decision"], message=spec["message"], options=spec["options"], **side)
     if spec["mode"] == "changed" and not (spec["countries"] or spec.get("region") or spec.get("worldwide") or point):  # the agent should have asked
-        return dict(status="ask", message="Where should we look?", options=[*spec["narrower"][:3], "Anywhere in the world"])
+        return dict(status="ask", mode="changed", message="Where should we look?", options=[*spec["narrower"][:3], "Anywhere in the world"])
     if spec["mode"] == "looks":
         if not spec["place"]:
-            return dict(status="ask", message="Which place should the results look like?", options=[])
+            return dict(status="ask", mode="looks", message="Which place should the results look like?", options=[])
         how = spec["climate"]
         if how != "any" and all(spec[k] is None for k in ("by_min", "by_max", "min_c", "max_c")):
-            return dict(status="ask", message=f"How much {how}?",
+            return dict(status="ask", mode="looks", message=f"How much {how}?",
                         options=[f"1 to 3 °C {how}", f"3 to 6 °C {how}", f"More than 6 °C {how}"])
         go = "like-" + hashlib.md5(json.dumps([spec[k] for k in ("title", "spots", "countries", "without", "climate", "min_c", "max_c", "by_min", "by_max")]).encode()).hexdigest()[:16]
         save(f"_draft-{go}", spec)
-        return dict(status="choose", go=go, title=spec.get("said_title") or spec["title"], message="", options=[], trying=[p["name"] for p in spec["spots"]])
+        return dict(status="choose", mode="looks", go=go, title=spec.get("said_title") or spec["title"], message="", options=[], trying=[p["name"] for p in spec["spots"]])
     if point:  # the place they picked is one of the examples, and it is checked like the others
         spec["known"].insert(0, dict(name=names.near(q.lat, q.lon)["name"], lat=q.lat, lon=q.lon, half=(160, 160)))
     return begin_search(spec, q.sure, who)
