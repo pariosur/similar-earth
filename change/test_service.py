@@ -214,6 +214,7 @@ V.apps.forget("gtina")
 assert not V.load("_talk-" + visit), "deleting the account deletes what they asked"
 V.agent.understand = lambda q, saved, looks: dict(spec, countries=["IS"], said_title="Nuevas minas", said_what="una mina", titles=dict(es="Nuevas minas", pt="Novas minas"))
 r = V.ask(V.Ask(question="minas nuevas"))
+assert r["mode"] == "changed", "so the page can turn to that side"
 assert r["title"] == "Nuevas minas" and r["message"] == "Una mina" and V.load("_draft-" + r["go"])["title"] == spec["title"], "the answer is in their language, what is saved is not"
 late = V.ask(V.Ask(question="minas nuevas", sure=True))
 V.agent.understand = lambda q, saved, looks: dict(spec, countries=["IS"], since=2022, titles=dict(es="Nuevas minas", pt="Novas minas"))

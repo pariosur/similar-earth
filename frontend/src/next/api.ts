@@ -49,6 +49,8 @@ export interface Saved {
 /** The agent did not search. It asks something back, says what it is about to look for, or says why it cannot. */
 export interface Reply {
   status: 'ask' | 'refuse' | 'confirm' | 'choose' | 'signin'
+  /** What the question is about, which may not be the side of the page it was typed on. */
+  mode?: 'changed' | 'looks'
   title?: string
   /** Send this back to start the search. */
   go?: string
@@ -175,7 +177,7 @@ export const useAddress = () => new URLSearchParams(useSyncExternalStore(watch, 
 export function go(to: string) {
   const search = () => new URLSearchParams(location.search).get('s')
   const was = search()
-  history.pushState(null, '', to)
+  history.pushState({ at: Date.now() }, '', to) // tells one visit to the front page from the next
   dispatchEvent(new PopStateEvent('popstate'))
   if (!was || was !== search()) scrollTo(0, 0) // moving between places of one search keeps your spot in the tiles
 }

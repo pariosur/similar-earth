@@ -11,7 +11,7 @@ const LAST = 2025
 const YEARS = Array.from({ length: LAST - FIRST }, (_, i) => FIRST + 1 + i)
 /** The year of the "before" picture. For "since 2021" that is 2020. */
 const first = (d: { since: number }) => (d.since > FIRST ? d.since - 1 : FIRST)
-const KIND = { changed: t`Changed like`, looks: t`Looks like` }
+const KIND = { changed: t`Before and after`, looks: t`Similar places` }
 
 const at = (s: string, more: Record<string, string> = {}) => '?' + new URLSearchParams({ s, ...more })
 const point = (p: { lat: number; lon: number }) =>
@@ -152,6 +152,15 @@ function Picture({ src, alt, className = '' }: { src: string; alt: string; class
   )
 }
 
+/** Turns the front page to one of its two sides. In the address, so the back button returns to the same side. Not a new step in the history. */
+function turn(looks: boolean) {
+  const a = new URLSearchParams(location.search)
+  if (looks) a.set('looks', '1')
+  else a.delete('looks')
+  history.replaceState(history.state, '', a.size ? `?${a}` : location.pathname)
+  dispatchEvent(new PopStateEvent('popstate'))
+}
+
 /** Sends a question and opens the search it leads to. */
 function useAsk(inChat = false) {
   const [busy, setBusy] = useState(false)
@@ -167,7 +176,10 @@ function useAsk(inChat = false) {
       const r = await ask(q)
       if ('id' in r && inChat && (r.status === 'check' || (r.status === 'running' && r.mode === 'changed' && !r.examples.length))) setFinding(r.id)
       else if ('id' in r) go(at(r.id))
-      else setReply(r)
+      else {
+        if (inChat && r.mode) turn(r.mode === 'looks') // they may have typed it on the other side
+        setReply(r)
+      }
     } catch (e) {
       setError((e as Error).message)
     }
@@ -233,7 +245,7 @@ function Answer({ error, reply, pick, start }: { error: string; reply: Reply | n
   )
 }
 
-/** "Looks like" compares everything with one place, so the person picks it from pictures. */
+/** "Similar places" compares everything with one place, so the person picks it from pictures. */
 function Choose({ reply, start }: { reply: Reply; start: (go: string, spot?: number) => void }) {
   const [names, setNames] = useState<string[] | null>(null)
   const [error, setError] = useState('')
@@ -360,8 +372,8 @@ function Tile({ x, tab }: { x: Saved; tab?: boolean }) {
 }
 
 const WAYS = [
-  { text: t`changed like this`, hint: t`Describe something new, and where. See each place before and after, from 2018 to 2025.`, try: t`New solar farms in Chile` },
-  { text: t`looks like this`, hint: t`Name a place or a landscape. See where else on Earth looks the same.`, try: t`Places like Tuscany, but warmer` },
+  { text: KIND.changed, title: t`See what changed on Earth`, hint: t`New mines, lost forest, growing cities. Name a change and a place, and see it in 2018 and 2025.`, try: t`New solar farms in Chile` },
+  { text: KIND.looks, title: t`Find places that look alike`, hint: t`Name a place you know, and see where else on Earth looks like it.`, try: t`Places like Tuscany, but warmer` },
 ]
 
 /** For people whose browser is in a language the page does not have, so they do not translate their question first. */
@@ -387,12 +399,7 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
   const other = mine.filter((x) => x.home == null)
   const way = WAYS[looks ? 1 : 0]
   const pick = (to: boolean) => {
-    // in the address, so the back button returns to the same side. Not a new step in the history
-    const a = new URLSearchParams(location.search)
-    if (to) a.set('looks', '1')
-    else a.delete('looks')
-    history.replaceState(null, '', a.size ? `?${a}` : location.pathname)
-    dispatchEvent(new PopStateEvent('popstate'))
+    turn(to)
     setAll(false)
   }
   const group = (title: string, items: Saved[]) =>
@@ -414,7 +421,7 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (text.trim().length < 3) return
-    history.replaceState(null, '', '?' + new URLSearchParams({ q: text, ...(looks && { looks: '1' }) })) // a reload keeps the words
+    history.replaceState(history.state, '', '?' + new URLSearchParams({ q: text, ...(looks && { looks: '1' }) })) // a reload keeps the words
     send({ question: text, looks })
   }
   return (
@@ -425,10 +432,10 @@ function Ask({ start, looks }: { start: string; looks: boolean }) {
       </header>
       <main className="mx-auto w-full max-w-[1120px] px-5 pt-9 pb-10 md:px-6 md:pt-8">
         <div className="mx-auto max-w-[772px] md:text-center">
-          <h1 className="text-[30px] leading-[1.2] font-bold tracking-tight text-balance md:text-[46px] md:leading-[1.12]">{t`Find anywhere on Earth that`}</h1>
+          <h1 className="text-[30px] leading-[1.2] font-bold tracking-tight text-balance md:text-[46px] md:leading-[1.12]">{way.title}</h1>
           <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-[18px] bg-card p-1.5 md:mx-auto md:mt-5 md:max-w-[640px]" role="group" aria-label={t`What to find`}>
             {WAYS.map((w, i) => (
-              <button key={w.text} aria-pressed={looks === !!i} onClick={() => pick(!!i)} className={`h-14 rounded-[13px] px-1 text-[17px] font-bold tracking-tight md:h-[68px] md:text-[28px] ${looks === !!i ? 'bg-sand text-night' : 'hover:bg-fg/10'}`}>
+              <button key={w.text} aria-pressed={looks === !!i} onClick={() => pick(!!i)} className={`h-14 rounded-[13px] px-1 text-[17px] font-bold tracking-tight max-[380px]:text-[15px] md:h-[68px] md:text-[28px] ${looks === !!i ? 'bg-sand text-night' : 'hover:bg-fg/10'}`}>
                 {w.text}
               </button>
             ))}
@@ -1000,10 +1007,10 @@ function PickPlace({ looks }: { looks: boolean }) {
         <p className="text-[13px] text-soft">{t`Move the map until the pin sits on your example, and zoom in close. Changes are from 2018 to 2025.`}</p>
         <div className={`flex gap-3 ${looks ? 'flex-col-reverse' : 'flex-col'}`}>
           <button className={looks ? 'btn' : 'btn btn-main'} disabled={!spot || busy} onClick={() => spot && send({ ...spot, changed: true })}>
-            {t`Find places that changed like this`}
+            {t`Find the same change elsewhere`}
           </button>
           <button className={looks ? 'btn btn-main' : 'btn'} disabled={!spot || busy} onClick={() => spot && send(spot)}>
-            {t`Find places that look like this`}
+            {t`Find similar places`}
           </button>
         </div>
         <div aria-live="polite">
@@ -1305,5 +1312,5 @@ export function App() {
   if (a.has('connect')) return <Connect />
   if (a.has('privacy')) return <Privacy />
   if (a.has('pick')) return <PickPlace looks={a.has('looks')} />
-  return <Ask key={a.get('q')} start={a.get('q') ?? ''} looks={a.has('looks')} />
+  return <Ask key={history.state?.at} start={a.get('q') ?? ''} looks={a.has('looks')} />
 }
