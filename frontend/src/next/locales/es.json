@@ -63,7 +63,7 @@
     "Places like Tuscany, but warmer": "Lugares como la Toscana, pero más cálidos",
     "Ask in any language.": "Pregunta en cualquier idioma.",
     "What to find": "Qué buscar",
-    "Working out what you mean. This usually takes 5 to 10 seconds.": "Entendiendo tu pregunta. Suele tardar de 5 a 10 segundos.",
+    "Reading your question. This takes a few seconds.": "Leyendo tu pregunta. Toma unos segundos.",
     "Or pick a place on the map": "O elige un lugar en el mapa",
     "Try one of these": "Prueba una de estas",
     "More searches": "Más búsquedas",
@@ -230,7 +230,9 @@
     "starts it, once you agree": "la empieza, cuando dices que sí",
     "the places in one search, with coordinates and links": "los lugares de una búsqueda, con coordenadas y enlaces",
     "the pictures of one place": "las imágenes de un lugar",
-    "Opening saved searches is always free. You get 3 new searches a day, together with the ones you start here on the site. A new search takes one to three minutes, and your assistant first tells you what it will look for.": "Abrir búsquedas guardadas siempre es gratis. Tienes 3 búsquedas nuevas al día, contando las que haces aquí en el sitio. Una búsqueda nueva tarda de uno a tres minutos, y tu asistente primero te dice qué va a buscar."
+    "Opening saved searches is always free. You get 3 new searches a day, together with the ones you start here on the site. A new search takes one to three minutes, and your assistant first tells you what it will look for.": "Abrir búsquedas guardadas siempre es gratis. Tienes 3 búsquedas nuevas al día, contando las que haces aquí en el sitio. Una búsqueda nueva tarda de uno a tres minutos, y tu asistente primero te dice qué va a buscar.",
+    "I know a field, show it on the map": "Conozco un cultivo, lo muestro en el mapa",
+    "Move the map until the pin sits on a field you know, and zoom in close. We will look for land like it in the area you asked for.": "Mueve el mapa hasta que el pin quede sobre un cultivo que conozcas y acércate bastante. Buscaremos terrenos parecidos en la zona que pediste."
   },
   "service": {
     "Deforestation in the Amazon": "Deforestación en la Amazonía",
@@ -303,6 +305,7 @@
     "Searching for similar changes": "Buscando cambios parecidos",
     "Checked {0} places": "Revisamos {0} lugares",
     "Something broke, trying again": "Algo falló, intentando otra vez",
-    "Looking for more": "Buscando más"
+    "Looking for more": "Buscando más",
+    "Different crops can look the same from above, so some of these may grow something else.": "Desde arriba, cultivos distintos pueden verse iguales, así que en algunos de estos lugares puede crecer otra cosa."
   }
 }

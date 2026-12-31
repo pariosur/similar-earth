@@ -221,6 +221,22 @@ V.agent.understand = lambda q, saved, looks: dict(spec, countries=["IS"], since=
 since = V.ask(V.Ask(question="minas nuevas desde 2022", sure=True))
 assert (late["titles"]["es"], since["titles"]["pt"], since["title"]) == ("Nuevas minas", "Novas minas desde 2022", spec["title"] + " since 2022"), "and the page can show the title in its own language"
 assert V.tile(V.load(late["id"]))["titles"]["pt"] == "Novas minas"
+carrots = dict(spec, mode="looks", crop=True, title="Carrots in Antioquia", countries=["CO"], box=[-77, 5, -74, 9], towns=["From memory"], towns_message="Where?", spots=[dict(name="a", lat=6, lon=-75)],
+               place=dict(name="a", lat=6, lon=-75), without=[], climate="any", min_c=None, max_c=None, by_min=None, by_max=None)
+V.agent.understand = lambda q, saved, looks: dict(carrots)
+V.agent.fields, V.agent.growers = lambda s: [], lambda t: []
+assert V.ask(V.Ask(question="carrots"))["options"] == ["From memory"], "no field on the map and no answer from the web"
+V.agent.growers = lambda t: ["El Santuario, Antioquia"]
+assert V.ask(V.Ask(question="carrots"))["options"] == ["El Santuario, Antioquia"]
+V.agent.growers = lambda t: 1 / 0
+r = V.ask(V.Ask(question="carrots"))
+assert r["options"] == ["El Santuario, Antioquia"], "looked up once"
+was, V.looks = V.looks, lambda p, title, countries=(), *a, **k: (p["lat"], countries, k["box"], k["crop"])
+assert V.ask(V.Ask(go=r["go"], lat=6.2, lon=-75.2)) == (6.2, ["CO"], [-77, 5, -74, 9], True), "a pin on a field they know stays in the area they asked for"
+V.looks = was
+V.agent.fields = lambda s: [dict(name="A farm", lat=6.1, lon=-75.1)] * 3
+r = V.ask(V.Ask(question="carrots"))
+assert r["status"] == "choose" and V.load("_draft-" + r["go"])["spots"][0]["lat"] == 6.1, "real fields come first"
 V.agent.understand = lambda q, saved, looks: dict(spec)
 V.S.looks = None
 assert V.ask(V.Ask(lat=1, lon=2))["id"] == d["id"], "the same place again is free"

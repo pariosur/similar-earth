@@ -85,7 +85,7 @@ SCHEMA = obj(
     language=STR, worldwide={"type": "BOOLEAN"}, message=STR, options=arr(STR), said_title=STR, said_what=STR, what=STR, lookalikes=arr(STR), title=STR, titles=obj(es=STR, pt=STR), countries=arr(STR), region=STR, box=arr(NUM), example_countries=arr(STR), since=NUM,
     tags=arr(arr(obj(key=STR, value=STR))),
     narrower=arr(STR), known=arr(obj(name=STR, lat=NUM, lon=NUM)),
-    spots=arr(obj(name=STR, lat=NUM, lon=NUM)), without=arr(STR),
+    crop={"type": "BOOLEAN"}, towns=arr(STR), towns_message=STR, spots=arr(obj(name=STR, lat=NUM, lon=NUM)), without=arr(STR),
     climate={"type": "STRING", "enum": ["any", "warmer", "colder"]}, by_min=dict(NUM, nullable=True), by_max=dict(NUM, nullable=True),
     min_c=dict(NUM, nullable=True), max_c=dict(NUM, nullable=True))
 PROMPT = """You prepare searches for a site that finds places on Earth from yearly satellite data, 2018 to 2025, in squares of 320 m.
@@ -97,10 +97,10 @@ decision:
 - "ask" when people who type this can mean things that look different from above, so a wrong guess would waste their time. Such as "new mines" (open pits, gold mines in rivers, or any mine?), "trees in circles" (trees planted in rings, or round irrigated fields?), "warmer places like Tuscany" (how much warmer: 1 to 3 °C, 3 to 6 °C, or more than 6 °C?), or a word with two meanings. Ask one thing at a time, what it is before where it is. Answers they gave before stand in brackets at the end of the question: use them, and never ask the same thing twice.
 - "ask" also when mode is "changed" and they name no country, region, continent or other place on the map. A kind of land, such as "in the desert" or "on the coast", is not a place. Ask where to look, and offer 3 real areas that fit everything they said and where this happened a lot, each a region, a country or a continent, such as "Atacama Desert, Chile", "Sahara, North Africa" and "Arabian Peninsula" for solar farms in the desert. The last option is always "Anywhere in the world". Never ask where for "looks".
 - "refuse" when no picture from above could show it: the thing itself is smaller than about 100 m and does not grow or stand in groups, or it is not about places.
-A small thing that covers land in groups is not too small. For baobab trees search for land with many baobabs, for flamingos ask or offer the pink salt lakes where they live. Lakes, rivers, waterfalls, deltas, lagoons, reefs near a coast and shores are all fine. Only the open sea has no data.
+A small thing that covers land in groups is not too small. For baobab trees search for land with many baobabs, for flamingos ask or offer the pink salt lakes where they live. Never refuse a crop or anything else that is grown, however small: use "looks" for it, unless they ask what is new or gone. Lakes, rivers, waterfalls, deltas, lagoons, reefs near a coast and shores are all fine. Only the open sea has no data.
 worldwide: true only if they say so themselves, such as "worldwide", "anywhere", "in the whole world" or "global". Otherwise false.
 language: the language of the question as a two-letter code, such as "es". "en" if you are not sure.
-message: for "ask", one short question. For "refuse", one plain sentence: what the pictures cannot show, then that these are close to it and do work. Never only say no, and never talk about squares or resolution. Otherwise empty. In their language.
+message: for "ask", one short question. For "refuse", one plain sentence: that this site cannot show it, then that these are the closest it can look for. Never only say no, never explain what satellites can or cannot do, and never promise that something works. Otherwise empty. In their language.
 options: for "ask", 2 to 4 short answers, or the 3 areas and then "Anywhere in the world", also translated. For "refuse", 3 whole questions that this site can answer and that come closest to what they care about, such as "Places that look like the baobab plains of Madagascar" or "Dry forest cleared for farms in Madagascar". Otherwise empty. In their language.
 said_title, said_what: "title" and "what" again in their language, if that is not English. Otherwise empty. Every other field except titles is always in English.
 what: the thing to look for as a singular phrase with "a" or "an", such as "a solar farm". Keep every condition they give about the land around it, such as "a solar farm in a desert" or "a hotel on a beach". Names of places do not belong here. If the question is about losing something or names what was there before, always say what was there in 2018 and what is there now, such as "a neighborhood that was farmland in 2018" for a city growing over fields, or "a farm field that was dense forest in 2018" for deforestation. If the question is broad, name the one thing most people picture, such as "a new neighborhood of homes" for growing cities, and list the other kinds, such as warehouses and factories, as lookalikes.
@@ -116,7 +116,11 @@ tags: 1 to 4 ways that OpenStreetMap maps this thing. Each is a list of key and 
 narrower: for "changed", if the area is a big country, a big region or the whole world, 3 smaller areas inside it where this happened most, such as "Sierra Nevada" for fires in California. Only names. Otherwise empty.
 known: up to 12 real places where this appeared after 2018, inside the area asked for, with your best coordinates. If you know few exact ones, add districts or towns where many of them appeared, with the coordinates of that land and not of the town. Only ones you are confident about. May be empty.
 The rest is for "looks" only. For "changed" use null, empty lists and "any".
-spots: 8 points that show what people picture when they name this place, best first, at least 5 km apart. For a lake, a river or a waterfall, the point is on the water, where it is widest or best known, and never in the open sea. For a region, choose the famous landscape in it, such as the hills of Val d'Orcia for Tuscany, never its middle or its outskirts. Keep away from factories, main roads and towns unless they ask for a town. If they describe a landscape without naming a place, choose well-known examples of it. If they ask for a kind of place, such as "turquoise rivers", the 8 are different places, in as many countries as you can. Give coordinates with 4 decimals, and prefer big, famous places whose coordinates you know exactly. name says which spot it is, such as "Val d'Orcia, Tuscany".
+crop: true if they ask where something grows or is farmed, such as "carrots in Antioquia" or "coffee farms". False if they ask for places like a named place.
+towns: if crop is true and they name a country or a region but no town, 3 or 4 towns or small districts inside it where most of it is grown, as exact as you can, the most important first, such as "El Santuario, Antioquia". Otherwise empty, also when a town stands in brackets at the end of the question.
+With a town in brackets at the end of a question about a crop, title and titles say what we really look for, such as "Farmland like El Santuario, where carrots grow", never that the crop is there.
+towns_message: with towns, two short sentences: that no fields of it are marked on our map there but most of it is grown around these towns, and the question where to look for land like theirs. Otherwise empty. In their language.
+spots: 8 points that show what people picture when they name this place, best first, at least 5 km apart. For a lake, a river or a waterfall, the point is on the water, where it is widest or best known, and never in the open sea. For a region, choose the famous landscape in it, such as the hills of Val d'Orcia for Tuscany, never its middle or its outskirts. Keep away from factories, main roads and towns unless they ask for a town. For a crop in or around a town, the 8 are on its farmland, 2 to 15 km from the town and at least 2 km apart. If they describe a landscape without naming a place, choose well-known examples of it. If they ask for a kind of place, such as "turquoise rivers", the 8 are different places, in as many countries as you can. Give coordinates with 4 decimals, and prefer big, famous places whose coordinates you know exactly. name says which spot it is, such as "Val d'Orcia, Tuscany".
 without: two-letter ISO codes of countries to leave out. Do not add the place's own country unless they ask for other countries.
 climate: "warmer" or "colder" if they want that compared with the place, otherwise "any". If they give no numbers and were not asked yet, ask how much.
 by_min, by_max: how many degrees Celsius warmer or colder than the place, as positive numbers, only if they give numbers. "3 to 6 °C warmer" is 3 and 6. "More than 6 °C warmer" is 6 and null. Then say it in the title too, such as "Places like Tuscany, but 3 to 6 °C warmer".
@@ -125,17 +129,19 @@ min_c, max_c: limits on the yearly average temperature in Celsius, only if they 
 Question: """
 
 
-def gemini(text, schema, level="LOW", pictures=()):
+def gemini(text, schema, level="LOW", pictures=(), web=False):
+    """web: it may search the web first. Google charges 1.4 cents for each search it makes."""
     t = time.time()
     parts = [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(p).decode()}} for p in pictures]
     r = fetch(f"https://aiplatform.googleapis.com/v1/projects/{PROJECT}/locations/global/publishers/google/models/{MODEL}:generateContent",
               {"contents": [{"role": "user", "parts": parts + [{"text": text}]}],
                "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "temperature": 0,
-                                    "thinkingConfig": {"thinkingLevel": level}}},
+                                    "thinkingConfig": {"thinkingLevel": level}}, **({"tools": [{"googleSearch": {}}]} if web else {})},
               {"Authorization": "Bearer " + token("gcp"), "x-goog-user-project": PROJECT})
     u = r["usageMetadata"]
     out = json.loads(r["candidates"][0]["content"]["parts"][-1]["text"])
-    return out, u["promptTokenCount"] * PRICE[0] + (u["totalTokenCount"] - u["promptTokenCount"]) * PRICE[1], time.time() - t
+    searches = len(r["candidates"][0].get("groundingMetadata", {}).get("webSearchQueries", []))
+    return out, u["promptTokenCount"] * PRICE[0] + (u["totalTokenCount"] - u["promptTokenCount"]) * PRICE[1] + .014 * searches, time.time() - t
 
 
 ALIKE = """These are satellite pictures of two different places, each 2.5 km wide. The first is the example. The second was found by a search for places like it.
@@ -167,11 +173,15 @@ def typical(title, spots):
     """The spots that show it, the best first, for the person to choose from. Coordinates from memory can land beside a factory, or beside the lake."""
     good, ex = [], ThreadPoolExecutor(8)
     says = {ex.submit(shot, p): i for i, p in enumerate(spots[:8])}
-    for job in done_by(says, 8):  # somebody is waiting, and 4 good ones are enough
-        try:
-            good.append((says[job], job.result()))
-        except Exception as e:  # sea, or no picture
-            print("spot", spots[says[job]], "failed:", repr(e)[:150], flush=True)
+    left = dict(says)
+    for most in (8, 17):  # somebody is waiting, but on a slow day the first pictures take longer than 8 seconds
+        for job in done_by(left, most):
+            try:
+                good.append((left.pop(job), job.result()))
+            except Exception as e:  # sea, or no picture
+                print("spot", spots[says[job]], "failed:", repr(e)[:150], flush=True)
+        if len(good) > 1:
+            break
     ex.shutdown(wait=False, cancel_futures=True)
     good = [(spots[i], b) for i, b in sorted(good)]
     if len(good) < 2:
@@ -321,6 +331,40 @@ def mapped(spec):
         return have, False
     more = on_server(spec)
     return list({p["source"]: p for p in have + (more or [])}.values()), more is None
+
+
+def fields(spec, n=8):
+    """Real fields of a crop, from OpenStreetMap, spread over the area they asked for. Empty if it has fewer than 3."""
+    words = dict.fromkeys(p["value"] for s in spec["tags"] for p in s if p["key"] in ("crop", "trees", "produce"))
+    if not words:
+        return []
+    try:  # the map calls the same thing crop=pineapple, trees=pineapple_plants or produce=pineapple
+        have = in_table(dict(spec, tags=[[dict(key=k, value=w)] for w in words for k in ("crop", "trees", "produce")]))
+    except Exception as e:
+        print("map table failed:", repr(e)[:200], flush=True)
+        return []
+    out = []
+    for p in have:  # exact tags first, and then in no order
+        if len(out) < n and all(km((p["lon"], p["lat"]), (o["lon"], o["lat"])) > NEAR_KM for o in out):
+            out.append(dict(name=p["name"], lat=p["lat"], lon=p["lon"]))
+    return out if len(out) >= 3 else []
+
+
+GROWERS = """Someone looks for: {title}
+Search the web for official or local sources, in the language of the place: which towns or municipalities in that area grow the most of this crop?
+towns: up to 4, the biggest producer first, each with its state, province or department, such as "El Santuario, Antioquia". Only ones that a source names for this crop. Empty if none does."""
+
+
+def growers(title):
+    """The towns that grow most of a crop, looked up on the web. Empty if that takes too long, because somebody is waiting."""
+    try:
+        out, cost, _ = hurry(lambda: gemini(GROWERS.format(title=json.dumps(title)), obj(towns=arr(STR)), web=True), slow=9, limit=18)
+    except Exception as e:
+        print("growers failed:", repr(e)[:200], flush=True)
+        return []
+    with J.lock:
+        J.bill[0] += cost
+    return [t for x in out["towns"][:4] if (t := clean(x))]
 
 
 def on_server(spec):
